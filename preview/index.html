@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Play Max Roku — Preview v7 (Teste Navegável)</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="shell">
+  <div class="tv-wrap">
+    <div class="tv-top">
+      <div class="brand">
+        <div class="dot">M</div>
+        <div>Play Max Roku <small>Preview navegável do canal · SceneGraph / BrightScript · Roku OS 9.4+</small></div>
+      </div>
+      <div class="tv-tag">Dados demo · <b>MAC fixo simulado</b> · <span id="topDeviceId">—</span></div>
+    </div>
+
+    <div class="tv" id="tv">
+      <div class="tv-inner" id="appRoot">
+        <!-- SIDEBAR -->
+        <aside class="sidebar" id="sidebar">
+          <div class="side-logo">
+            <img src="assets/logo.png" alt="Play Max" onerror="this.style.display='none'" />
+            <div>
+              <div class="nm">PLAY <span>MAX</span></div>
+              <div class="sub">Roku Edition</div>
+            </div>
+          </div>
+          <nav class="nav" id="nav"></nav>
+          <div class="side-foot">
+            <div>v1.0.0 · build 0</div>
+            <div>MAC: <b id="sideMac">—</b></div>
+            <div>Backend: <b>pmtv.top</b></div>
+          </div>
+        </aside>
+
+        <!-- MAIN -->
+        <section class="main">
+          <header class="topbar">
+            <div class="left">
+              <span class="pill gold" id="pillPlano">PLAY MAX</span>
+              <span id="topUser">Convidado</span>
+              <span class="pill ok" id="pillRede">Wi-Fi · Online</span>
+            </div>
+            <div class="right">
+              <span id="topApi">https://pmtv.top</span>
+              <span class="clock" id="clock">--:--</span>
+            </div>
+          </header>
+          <div class="view" id="view"></div>
+        </section>
+      </div>
+
+      <!-- ACTIVATION OVERLAY -->
+      <div class="activation" id="activation" style="display:none"></div>
+
+      <!-- PLAYER OVERLAY -->
+      <div class="player" id="player">
+        <div class="stage">
+          <img src="assets/logo.png" alt="Play Max" onerror="this.style.display='none'" />
+          <div class="ptitle" id="pTitle">—</div>
+          <div class="pstate" id="pState">Conectando…</div>
+        </div>
+        <div class="live-badge" id="pLive"><i></i> AO VIVO</div>
+        <div class="top-osd">
+          <div>
+            <div class="t" id="pOsdTitle">—</div>
+            <div class="s" id="pOsdSub">—</div>
+          </div>
+          <div class="pill gold" id="pQualityPill">AUTO</div>
+        </div>
+        <div class="hud">
+          <div class="hud-box">
+            <h4>Qualidade do stream <b id="qNow">0.0 Mbps</b></h4>
+            <canvas id="chartQuality" width="420" height="128"></canvas>
+          </div>
+          <div class="hud-box">
+            <h4>Tráfego em tempo real <b id="tNow">0.0 Mbps</b></h4>
+            <canvas id="chartTraffic" width="420" height="128"></canvas>
+          </div>
+          <div class="hud-box">
+            <h4>Diagnóstico <b id="pConn">CDN</b></h4>
+            <div class="hud-stats">
+              <div>Bitrate<b id="sBitrate">—</b></div>
+              <div>Buffer<b id="sBuffer">—</b></div>
+              <div>Underruns<b id="sUnder">—</b></div>
+              <div>Resolução<b id="sRes">1920×1080</b></div>
+              <div>Codec<b id="sCodec">H.264 / AAC</b></div>
+              <div>Latência<b id="sLatency">—</b></div>
+            </div>
+          </div>
+        </div>
+        <div class="controls">
+          <span class="pill gold" id="pMode">HLS</span>
+          <span id="pTime">00:00 / 00:00</span>
+          <div class="bar"><i id="pProgress"></i></div>
+          <span id="pStateChip">Reproduzindo</span>
+          <span class="hint">OK pausa · ←/→ seek · Back sai</span>
+        </div>
+      </div>
+
+      <div class="modal" id="modal"></div>
+      <div class="toast" id="toast"></div>
+      <div class="event-ticker" id="ticker"><b>TELEMETRIA</b><span id="tickerMsg">Aguardando eventos…</span></div>
+    </div>
+
+    <div style="width:min(100%,1280px);margin-top:8px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#888;font-size:11px">
+      <span>Use o <b style="color:#e5a00d">controle remoto</b> ao lado, o mouse ou as setas do teclado (← ↑ → ↓ · Enter · Backspace · Espaço).</span>
+      <span>Streams reais: <b style="color:#aaa">https://pmtv.top/proxy/stream?url=…</b> · Ativação: <b style="color:#aaa">painel.ricardtv.top/api/v2/auth</b></span>
+    </div>
+  </div>
+
+  <!-- REMOTE CONTROL -->
+  <div class="remote-wrap">
+    <div class="remote">
+      <div class="r-head"><span>ROKU REMOTE</span><button class="r-power" title="Ligar/Desligar" onclick="Remote.power()">⏻</button></div>
+      <div class="r-pad">
+        <button class="r-btn r-up" data-remote="up" title="Cima">▲</button>
+        <button class="r-btn r-down" data-remote="down" title="Baixo">▼</button>
+        <button class="r-btn r-left" data-remote="left" title="Esquerda">◀</button>
+        <button class="r-btn r-right" data-remote="right" title="Direita">▶</button>
+        <button class="r-btn r-ok" data-remote="ok" title="OK">OK</button>
+      </div>
+      <div class="r-grid">
+        <button class="r-key" data-remote="back" title="Voltar">↩ Voltar</button>
+        <button class="r-key" data-remote="home" title="Início">⌂ Início</button>
+        <button class="r-key acc" data-remote="play" title="Play/Pause">⏯ Play</button>
+        <button class="r-key" data-remote="rew" title="Retroceder">⏪ -10s</button>
+        <button class="r-key" data-remote="info" title="Info">ⓘ Info</button>
+        <button class="r-key" data-remote="ff" title="Avançar">⏩ +10s</button>
+      </div>
+      <div class="r-foot">
+        <div><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> navegar · <kbd>Enter</kbd> OK</div>
+        <div><kbd>Backspace</kbd> voltar · <kbd>Space</kbd> pausar</div>
+        <div style="margin-top:6px;color:#666">Simulação fiel do canal nativo<br>BrightScript + SceneGraph</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

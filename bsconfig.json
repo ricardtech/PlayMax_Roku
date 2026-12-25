@@ -1,0 +1,8 @@
+{
+  "rootDir": ".",
+  "files": ["source/**/*", "components/**/*", "manifest"],
+  "outDir": "out",
+  "createPackage": false,
+  "sourceMap": false,
+  "diagnosticLevel": "warn"
+}

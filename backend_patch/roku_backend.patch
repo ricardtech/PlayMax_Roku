@@ -1,0 +1,420 @@
+--- a/src/services/device_detector.rs
++++ b/src/services/device_detector.rs
+@@ -142,7 +142,29 @@
+         };
+     }
+ 
+-    // 8. Navegadores Desktop (Windows / macOS / Linux)
++    // 8. Roku TV / Roku OS (canal nativo BrightScript + SceneGraph)
++    // O Painel Unificado usa `device_type` além do User-Agent para autorizar o auto-registro.
++    // Sem este bloco o Roku era classificado como "Desktop / Browser" e bloqueado como bot.
++    if ua_lower.contains("roku") || plat_lower == "roku" || plat_lower == "rokuos" {
++        let os_version = extract_version_after(&ua_lower, "dvp-")
++            .or_else(|| extract_version_after(&ua_lower, "rokuos/"))
++            .or_else(|| extract_version_after(&ua_lower, "roku/"));
++        let model_hint = os_version
++            .as_deref()
++            .map(|v| format!("Roku DVP-{v}"))
++            .or_else(|| Some("Roku".to_string()));
++        return DetectedDevice {
++            brand: "Roku".to_string(),
++            os_family: "RokuOS".to_string(),
++            os_version,
++            device_type: "Smart TV".to_string(),
++            browser_engine: "BrightScript".to_string(),
++            model_hint,
++            is_smart_tv: true,
++        };
++    }
++
++    // 9. Navegadores Desktop (Windows / macOS / Linux)
+     let os_family = if ua_lower.contains("windows") {
+         "Windows"
+     } else if ua_lower.contains("mac os x") || ua_lower.contains("macintosh") {
+@@ -235,6 +257,29 @@
+     }
+ 
+     #[test]
++    fn detects_roku_tv() {
++        let ua = "Roku/DVP-11.0 (11.0.0.1234)";
++        let d = detect_device(None, ua);
++        assert_eq!(d.brand, "Roku");
++        assert_eq!(d.os_family, "RokuOS");
++        assert_eq!(d.os_version.as_deref(), Some("11.0"));
++        assert_eq!(d.device_type, "Smart TV");
++        assert_eq!(d.browser_engine, "BrightScript");
++        assert_eq!(d.model_hint.as_deref(), Some("Roku DVP-11.0"));
++        assert!(d.is_smart_tv);
++    }
++
++    #[test]
++    fn detects_roku_os_94_legacy_ua() {
++        let ua = "Roku/DVP-9.4 (094.04E03013A)";
++        let d = detect_device(None, ua);
++        assert_eq!(d.brand, "Roku");
++        assert_eq!(d.os_family, "RokuOS");
++        assert_eq!(d.os_version.as_deref(), Some("9.4"));
++        assert!(d.is_smart_tv);
++    }
++
++    #[test]
+     fn detects_ios_device() {
+         let ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15";
+         let d = detect_device(Some("ios"), ua);
+--- a/src/services/painel_client.rs
++++ b/src/services/painel_client.rs
+@@ -11,6 +11,7 @@
+     pub authenticated: bool,
+     pub blocked: bool,
+     pub expired: bool,
++    pub is_pending: bool,
+     pub device_code: String,
+     pub username: String,
+     pub password: String,
+@@ -19,6 +20,12 @@
+     pub expire_date: String,
+     pub status_label: String,
+     pub error_message: Option<String>,
++    /// Campos de ativação expostos pelo Painel Unificado para a tela de ativação do app (Roku/Web).
++    pub device_key: Option<String>,
++    pub qr_code_url: Option<String>,
++    pub renewal_link: Option<String>,
++    pub support_whatsapp: Option<String>,
++    pub package_name: Option<String>,
+ }
+ 
+ /// Autentica o dispositivo (MAC / Device ID) na API v2 do Painel Unificado (`painel.ricardtv.top/api/v2/auth`)
+@@ -98,6 +105,7 @@
+     let success = v.get("success").and_then(|x| x.as_bool()).unwrap_or(http_ok);
+     let authenticated = v.get("authenticated").and_then(|x| x.as_bool()).unwrap_or(success);
+     let expired = v.get("is_expired").and_then(|x| x.as_bool()).unwrap_or(false);
++    let is_pending = v.get("is_pending").and_then(|x| x.as_bool()).unwrap_or(false);
+ 
+     // Extrai do nível raiz ou do primeiro item em `urls` / `result`
+     let first_profile = v
+@@ -139,6 +147,7 @@
+         authenticated: authenticated && !blocked && !primary_dns.is_empty() && !username.is_empty(),
+         blocked,
+         expired,
++        is_pending,
+         device_code: device_code.to_string(),
+         username,
+         password,
+@@ -147,6 +156,11 @@
+         expire_date,
+         status_label,
+         error_message,
++        device_key: pick_str(v, None, &["device_key"]),
++        qr_code_url: pick_str(v, None, &["qr_code_url", "qr_url"]),
++        renewal_link: pick_str(v, None, &["renewal_link"]),
++        support_whatsapp: pick_str(v, None, &["support_whatsapp", "whatsapp_phone"]),
++        package_name: pick_str(v, None, &["package_name"]),
+     }
+ }
+ 
+@@ -169,6 +183,7 @@
+         authenticated: false,
+         blocked: false,
+         expired: false,
++        is_pending: false,
+         device_code: device_code.to_string(),
+         username: String::new(),
+         password: String::new(),
+@@ -177,5 +192,10 @@
+         expire_date: "--".to_string(),
+         status_label: "Aguardando Liberação".to_string(),
+         error_message: Some(msg.to_string()),
++        device_key: None,
++        qr_code_url: None,
++        renewal_link: None,
++        support_whatsapp: None,
++        package_name: None,
+     }
+ }
+--- a/src/routes/msx.rs
++++ b/src/routes/msx.rs
+@@ -579,6 +579,18 @@
+             "authenticated": false,
+             "partial": false,
+             "account": account,
++            "activation": {
++                "status": auth.status_label,
++                "is_pending": auth.is_pending,
++                "blocked": auth.blocked,
++                "expired": auth.expired,
++                "error": auth.error_message,
++                "device_key": auth.device_key,
++                "qr_code_url": auth.qr_code_url,
++                "renewal_link": auth.renewal_link,
++                "support_whatsapp": auth.support_whatsapp,
++                "package_name": auth.package_name
++            },
+             "live_categories": [],
+             "channels": [],
+             "vod_categories": [],
+@@ -722,6 +734,7 @@
+         assert!(!is_automated_bot(
+             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+         ));
++        assert!(!is_automated_bot("Roku/DVP-11.0 (11.0.0.1234)"));
+         assert!(is_automated_bot(
+             "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+         ));
+--- a/src/routes/telemetry.rs
++++ b/src/routes/telemetry.rs
+@@ -16,6 +16,7 @@
+     pub platform: Option<String>,
+     pub user_agent: Option<String>,
+     pub app_version: Option<String>,
++    pub app_id: Option<String>,
+     pub event: Option<String>,
+     pub current_channel: Option<String>,
+     pub username: Option<String>,
+@@ -26,9 +27,70 @@
+     pub connection_type: Option<String>,
+     pub speed_mbps: Option<f64>,
+     pub ping_ms: Option<u64>,
++    /// Informações detalhadas do Roku OS / PlayMax Roku (ou outra plataforma).
++    pub device_model: Option<String>,
++    pub device_brand: Option<String>,
++    pub os_name: Option<String>,
++    pub os_version: Option<String>,
++    pub device_type: Option<String>,
++    pub locale: Option<String>,
++    pub country: Option<String>,
++    pub device_key: Option<String>,
++    pub media_id: Option<String>,
++    pub media_title: Option<String>,
++    pub stream_format: Option<String>,
++    pub player_state: Option<String>,
++    pub bitrate_kbps: Option<f64>,
++    pub measured_bitrate_kbps: Option<f64>,
++    pub buffer_ms: Option<u64>,
++    pub playback_ms: Option<u64>,
++    pub duration_ms: Option<u64>,
++    pub error_code: Option<String>,
++    pub error_message: Option<String>,
++    /// Propriedades extras específicas da plataforma (ex.: resolução, versão do Roku OS, mac, etc.).
++    pub extra: Option<Value>,
+ }
+ 
+-/// Recebe telemetria do Interaction Plugin do MSX, identifica a Smart TV/Navegador e envia ao Aptabase.
++fn non_empty(value: Option<&str>) -> Option<String> {
++    value
++        .map(str::trim)
++        .filter(|s| !s.is_empty())
++        .map(str::to_string)
++}
++
++/// Normaliza nomes de eventos vindos do PlayMax Roku / WebApp / MSX para os nomes oficiais do Aptabase.
++fn map_event_name(raw: Option<&str>) -> &'static str {
++    let normalized = raw.map(|s| s.trim().to_ascii_lowercase());
++    match normalized.as_deref() {
++        Some("app_open")
++        | Some("abertura do aplicativo")
++        | Some("aplicativo iniciado")
++        | Some("abriu aplicativo") => "Abertura do Aplicativo",
++        Some("play_channel") | Some("reproduzir canal") => "Reproduzir Canal",
++        Some("play_movie") | Some("reproduzir filme") => "Reproduzir Filme",
++        Some("play_series") | Some("reproduzir série") | Some("reproduzir serie") => "Reproduzir Série",
++        Some("speedtest_completed") | Some("teste de velocidade") => "Teste de Velocidade",
++        Some("login_error") | Some("erro de login") => "Erro de Login",
++        Some("device_blocked") | Some("acesso bloqueado pelo gestor de clientes") => {
++            "Acesso Bloqueado pelo Gestor de Clientes"
++        }
++        Some("device_expired") | Some("assinatura expirada no gestor de clientes") => {
++            "Assinatura Expirada no Gestor de Clientes"
++        }
++        Some("playback_error") | Some("erro de reprodução") | Some("erro de reproducao") => {
++            "Erro de Reprodução"
++        }
++        Some("buffer_stall") | Some("instabilidade no canal") => "Instabilidade no Canal",
++        Some("player_quality") | Some("qualidade de streaming") => "Qualidade de Streaming",
++        Some("profile_select") | Some("seleção de perfil") | Some("selecao de perfil") => {
++            "Seleção de Perfil"
++        }
++        Some("traffic") | Some("tráfego") | Some("trafego") => "Tráfego de Dados",
++        _ => "Abriu Aplicativo",
++    }
++}
++
++/// Recebe telemetria do PlayMax Roku / Interaction Plugin do MSX / WebApp, identifica a plataforma e envia ao Aptabase.
+ pub async fn report_device(
+     State(state): State<Arc<AppState>>,
+     headers: HeaderMap,
+@@ -43,16 +105,32 @@
+     let ua = payload.user_agent.as_deref().unwrap_or(header_ua);
+ 
+     let detected = device_detector::detect_device(payload.platform.as_deref(), ua);
++    let is_roku = detected.os_family.eq_ignore_ascii_case("RokuOS")
++        || payload
++            .platform
++            .as_deref()
++            .map(|p| p.to_ascii_lowercase().contains("roku"))
++            .unwrap_or(false)
++        || payload
++            .app_id
++            .as_deref()
++            .map(|a| a.to_ascii_lowercase().contains("roku"))
++            .unwrap_or(false)
++        || ua.to_ascii_lowercase().contains("roku");
++
+     let device_id = payload
+         .device_id
+         .clone()
+         .filter(|s| !s.trim().is_empty())
+         .unwrap_or_else(|| "SMART-TV".to_string());
+ 
+-    let device_model = detected
+-        .model_hint
+-        .clone()
+-        .unwrap_or_else(|| format!("{} {}", detected.brand, detected.os_family));
++    let brand = non_empty(payload.device_brand.as_deref()).unwrap_or_else(|| detected.brand.clone());
++    let os_family = non_empty(payload.os_name.as_deref()).unwrap_or_else(|| detected.os_family.clone());
++    let os_version = non_empty(payload.os_version.as_deref()).or_else(|| detected.os_version.clone());
++    let device_type = non_empty(payload.device_type.as_deref()).unwrap_or_else(|| detected.device_type.clone());
++    let device_model = non_empty(payload.device_model.as_deref())
++        .or_else(|| detected.model_hint.clone())
++        .unwrap_or_else(|| format!("{brand} {os_family}"));
+ 
+     state
+         .traffic
+@@ -65,13 +143,7 @@
+         )
+         .await;
+ 
+-    let event_name = match payload.event.as_deref() {
+-        Some("speedtest_completed") => "Teste de Velocidade",
+-        Some("play_channel") => "Reproduzir Canal",
+-        Some("play_movie") => "Reproduzir Filme",
+-        Some("play_series") => "Reproduzir Série",
+-        _ => "Abriu Aplicativo",
+-    };
++    let event_name = map_event_name(payload.event.as_deref());
+ 
+     let auth_session = state.auth_cache.get(&device_id).await;
+     let resolved_user = payload
+@@ -91,29 +163,59 @@
+ 
+     let app_ver = payload.app_version.as_deref().unwrap_or(crate::config::APP_VERSION);
+     let client_ip = aptabase::extract_client_ip(&headers);
++    let app_label = if is_roku { "PlayMax Roku" } else { "PlayMax TVMSX" };
++    let package_name = if is_roku { "top.ricardtv.roku" } else { "top.ricardtv.msx" };
++    let version_label = if is_roku {
++        app_ver.to_string()
++    } else {
++        format!("{app_ver} ({})", crate::config::APP_VERSION_CODE_STR)
++    };
++
+     let mut props = json!({
+         "Código do Dispositivo": device_id,
+         "ID de Instalação": device_id,
+-        "Tipo de Aparelho": detected.device_type,
+-        "Dispositivo": format!("{} {}", detected.brand, detected.os_family),
+-        "Marca": detected.brand,
++        "Aplicativo": app_label,
++        "Tipo de Aparelho": device_type,
++        "Dispositivo": format!("{brand} {os_family}"),
++        "Marca": brand,
+         "Modelo": device_model,
+-        "Sistema": detected.os_family,
+-        "Navegador": detected.browser_engine,
+-        "Pacote": "top.ricardtv.msx",
++        "Sistema": os_family,
++        "Navegador": if is_roku { "BrightScript/SceneGraph".to_string() } else { detected.browser_engine.clone() },
++        "Pacote": package_name,
+         "Conexão": payload.connection_type.as_deref().unwrap_or("Web / Smart TV"),
+         "IP": client_ip,
+-        "Versão App": format!("{app_ver} ({})", crate::config::APP_VERSION_CODE_STR)
++        "Versão App": version_label
+     });
++    if let Some(extra) = payload.extra.as_ref().and_then(|v| v.as_object()) {
++        if let Some(map) = props.as_object_mut() {
++            for (key, value) in extra {
++                if !key.trim().is_empty() && !value.is_null() {
++                    map.insert(key.clone(), value.clone());
++                }
++            }
++        }
++    }
+     if let Some(u) = &resolved_user {
+         props["Usuário"] = json!(u);
+     }
+     if let Some(dns) = &resolved_dns {
+         props["Servidor DNS"] = json!(dns);
+     }
+-    if let Some(ver) = &detected.os_version {
++    if let Some(ver) = os_version {
+         props["Versão SO"] = json!(ver);
+     }
++    if let Some(locale) = non_empty(payload.locale.as_deref()) {
++        props["Idioma"] = json!(locale);
++    }
++    if let Some(country) = non_empty(payload.country.as_deref()) {
++        props["País"] = json!(country);
++    }
++    if let Some(key) = non_empty(payload.device_key.as_deref()) {
++        props["Chave do Aparelho"] = json!(key);
++    }
++    if let Some(app_id) = non_empty(payload.app_id.as_deref()) {
++        props["ID do App"] = json!(app_id);
++    }
+     if let Some(mt) = &payload.media_type {
+         props["Tipo"] = json!(mt);
+     }
+@@ -126,15 +228,45 @@
+     if let Some(ep) = &payload.episode_name {
+         props["Episódio"] = json!(ep);
+     }
+-    if let Some(ch) = &payload.current_channel {
++    if let Some(ch) = payload.current_channel.as_ref().or(payload.media_title.as_ref()) {
+         props["Mídia"] = json!(ch);
+     }
++    if let Some(id) = &payload.media_id {
++        props["ID da Mídia"] = json!(id);
++    }
++    if let Some(fmt) = &payload.stream_format {
++        props["Formato"] = json!(fmt);
++    }
++    if let Some(st) = &payload.player_state {
++        props["Estado do Player"] = json!(st);
++    }
+     if let Some(spd) = payload.speed_mbps {
+         props["Velocidade (Mbps)"] = json!(spd);
+     }
+     if let Some(png) = payload.ping_ms {
+         props["Ping (ms)"] = json!(png);
+     }
++    if let Some(bps) = payload.bitrate_kbps {
++        props["Bitrate (kbps)"] = json!(bps);
++    }
++    if let Some(bps) = payload.measured_bitrate_kbps {
++        props["Bitrate Medido (kbps)"] = json!(bps);
++    }
++    if let Some(ms) = payload.buffer_ms {
++        props["Buffer (ms)"] = json!(ms);
++    }
++    if let Some(ms) = payload.playback_ms {
++        props["Tempo de Reprodução (ms)"] = json!(ms);
++    }
++    if let Some(ms) = payload.duration_ms {
++        props["Duração (ms)"] = json!(ms);
++    }
++    if let Some(code) = &payload.error_code {
++        props["Código do Erro"] = json!(code);
++    }
++    if let Some(msg) = &payload.error_message {
++        props["Mensagem do Erro"] = json!(msg);
++    }
+ 
+     if !crate::routes::msx::is_automated_bot(&ua) {
+         aptabase::track_event_async(state.http.clone(), event_name, device_id.clone(), props);
+@@ -143,6 +275,8 @@
+     Json(json!({
+         "ok": true,
+         "device_id": device_id,
++        "event": event_name,
++        "platform": if is_roku { "roku" } else { "web" },
+         "detected": detected
+     }))
+ }

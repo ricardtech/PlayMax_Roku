@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MainScene" extends="Scene">
+    <children>
+        <Rectangle width="1280" height="720" color="0x000000ff" />
+        <Rectangle id="sideBg" translation="[0,0]" width="230" height="720" color="0x0c0c0cff" />
+        <Rectangle translation="[229,0]" width="1" height="720" color="0x2a2a2aff" />
+        <Poster id="sideLogo" translation="[18,16]" width="194" height="106" uri="pkg:/images/logo.png" loadDisplayMode="scaleToFit" />
+        <Label id="sideSub" text="ROKU EDITION · v1.0.0" translation="[18,126]" width="200" height="22" color="0xe5a00dff" font="font:SmallSystemFont" />
+        <LabelList id="sidebar" translation="[0,158]" width="230" height="430" itemSize="[230,44]" itemSpacing="[0,2]" numRows="9" color="0xaaaaaaff" focusedColor="0xe5a00dff" font="font:MediumSystemFont" textHorizAlign="left" />
+        <Label id="sideMac" text="MAC: --" translation="[18,598]" width="204" height="22" color="0xaaaaaaff" font="font:SmallSystemFont" />
+        <Label id="sideApi" text="pmtv.top" translation="[18,622]" width="204" height="22" color="0xaaaaaaff" font="font:SmallSystemFont" />
+        <Label id="sideUser" text="Convidado" translation="[18,648]" width="204" height="22" color="0xe5a00dff" font="font:SmallSystemFont" />
+        <Label id="sideHint" text="Back: Início · OK: abre" translation="[18,678]" width="204" height="30" color="0x777777ff" font="font:SmallSystemFont" wrap="true" />
+        <Rectangle translation="[230,0]" width="1050" height="56" color="0x080808ff" />
+        <Rectangle translation="[230,55]" width="1050" height="1" color="0x222222ff" />
+        <Label id="topTitle" text="Início" translation="[252,12]" width="300" height="38" color="0xffffffff" font="font:LargeSystemFont" />
+        <Label id="topUser" text="" translation="[540,16]" width="340" height="28" color="0xaaaaaaff" font="font:SmallSystemFont" />
+        <Label id="topClock" text="--:--" translation="[1060,14]" width="200" height="30" horizAlign="right" color="0xffffffff" font="font:MediumSystemFont" />
+
+        <Group id="homeGroup" visible="true" translation="[0,0]">
+            <Label id="homeTitle" text="Bem-vindo ao Play Max" translation="[260,76]" width="980" height="46" color="0xffffffff" font="font:LargeSystemFont" />
+            <Label id="homeSub" text="" translation="[260,122]" width="960" height="38" color="0xaaaaaaff" font="font:SmallSystemFont" wrap="true" />
+            <Label id="homeStats" text="" translation="[260,166]" width="970" height="48" color="0xe5a00dff" font="font:MediumSystemFont" wrap="true" />
+            <LabelList id="homeList" translation="[260,232]" width="550" height="440" itemSize="[550,48]" itemSpacing="[0,2]" numRows="9" color="0xddddddff" focusedColor="0xe5a00dff" font="font:MediumSystemFont" textHorizAlign="left" />
+            <Label id="homeDetail" text="" translation="[840,232]" width="400" height="430" color="0xddddddff" font="font:SmallSystemFont" wrap="true" />
+        </Group>
+
+        <Group id="catalogGroup" visible="false" translation="[0,0]">
+            <Label id="catTitle" text="" translation="[260,70]" width="960" height="46" color="0xffffffff" font="font:LargeSystemFont" />
+            <Label id="catSub" text="" translation="[260,116]" width="970" height="30" color="0xaaaaaaff" font="font:SmallSystemFont" />
+            <LabelList id="catList" translation="[246,158]" width="212" height="510" itemSize="[212,44]" itemSpacing="[0,2]" numRows="11" color="0xaaaaaaff" focusedColor="0xe5a00dff" font="font:SmallSystemFont" textHorizAlign="left" />
+            <LabelList id="itemList" translation="[470,158]" width="446" height="510" itemSize="[446,46]" itemSpacing="[0,2]" numRows="11" color="0xddddddff" focusedColor="0xe5a00dff" font="font:SmallSystemFont" textHorizAlign="left" />
+            <PosterGrid id="posterGrid" translation="[470,158]" width="450" height="510" basePosterSize="[132,190]" itemSpacing="[10,12]" numColumns="3" numRows="2" posterDisplayMode="scaleToFit" />
+            <Label id="detailLabel" text="" translation="[936,158]" width="314" height="520" color="0xddddddff" font="font:SmallSystemFont" wrap="true" />
+        </Group>
+
+        <Group id="activationGroup" visible="false" translation="[0,0]">
+            <Rectangle translation="[230,0]" width="1050" height="720" color="0x000000ff" />
+            <Poster translation="[286,56]" width="250" height="136" uri="pkg:/images/logo.png" loadDisplayMode="scaleToFit" />
+            <Label text="ROKU · ROKU OS 9.4+" translation="[286,196]" width="520" height="24" color="0xe5a00dff" font="font:SmallSystemFont" />
+            <Label id="actTitle" text="Ative seu Play Max" translation="[286,226]" width="560" height="44" color="0xffffffff" font="font:LargeSystemFont" />
+            <Label id="actMac" text="MAC: --" translation="[286,276]" width="560" height="44" color="0xe5a00dff" font="font:LargeSystemFont" />
+            <Label id="actKey" text="Código: --" translation="[286,326]" width="560" height="30" color="0xffffffff" font="font:MediumSystemFont" />
+            <Label id="actStatus" text="Aguardando Liberação" translation="[286,362]" width="560" height="30" color="0xe5a00dff" font="font:MediumSystemFont" />
+            <Label id="actSteps" text="" translation="[286,404]" width="550" height="238" color="0xccccccff" font="font:SmallSystemFont" wrap="true" />
+            <Poster id="qrPoster" translation="[886,206]" width="250" height="250" loadDisplayMode="scaleToFit" />
+            <Label id="qrCaption" text="" translation="[856,468]" width="310" height="100" horizAlign="center" color="0xaaaaaaff" font="font:SmallSystemFont" wrap="true" />
+        </Group>
+
+        <Group id="searchGroup" visible="false" translation="[0,0]">
+            <Label text="Buscar" translation="[260,70]" width="900" height="46" color="0xffffffff" font="font:LargeSystemFont" />
+            <Label id="searchHint" text="Digite o nome do canal, filme ou série. Pressione OK para abrir o teclado." translation="[260,116]" width="960" height="30" color="0xaaaaaaff" font="font:SmallSystemFont" />
+            <TextEditBox id="searchBox" translation="[260,152]" width="760" height="48" text="" />
+            <LabelList id="searchResults" translation="[260,214]" width="960" height="440" itemSize="[960,44]" itemSpacing="[0,2]" numRows="9" color="0xddddddff" focusedColor="0xe5a00dff" font="font:SmallSystemFont" textHorizAlign="left" />
+        </Group>
+
+        <Group id="settingsGroup" visible="false" translation="[0,0]">
+            <Label text="Configurações & Diagnóstico" translation="[260,70]" width="960" height="46" color="0xffffffff" font="font:LargeSystemFont" />
+            <Label id="settingsLeft" text="" translation="[260,126]" width="480" height="390" color="0xddddddff" font="font:SmallSystemFont" wrap="true" />
+            <Label id="settingsRight" text="" translation="[760,126]" width="470" height="390" color="0xddddddff" font="font:SmallSystemFont" wrap="true" />
+            <LabelList id="settingsList" translation="[260,524]" width="960" height="170" itemSize="[960,40]" itemSpacing="[0,2]" numRows="4" color="0xddddddff" focusedColor="0xe5a00dff" font="font:SmallSystemFont" textHorizAlign="left" />
+        </Group>
+
+        <PlayerView id="playerView" translation="[0,0]" visible="false" />
+        <Timer id="pollTimer" duration="8.0" repeat="true" />
+    </children>
+    <script type="text/brightscript" uri="pkg:/source/config.brs" />
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/source/device.brs" />
+    <script type="text/brightscript" uri="pkg:/source/api.brs" />
+    <script type="text/brightscript" uri="MainScene.brs" />
+</component>

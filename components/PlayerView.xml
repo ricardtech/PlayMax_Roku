@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="PlayerView" extends="Group">
+    <interface>
+        <field id="config" type="assocarray" />
+        <field id="playItem" type="assocarray" />
+        <field id="closed" type="boolean" />
+        <field id="exitReason" type="string" />
+    </interface>
+    <children>
+        <Rectangle width="1280" height="720" color="0x000000ff" />
+        <Video id="video" width="1280" height="720" translation="[0,0]" />
+        <Poster id="loadingLogo" uri="pkg:/images/logo.png" width="260" height="142" translation="[510,250]" loadDisplayMode="scaleToFit" />
+        <Label id="loadingText" text="Conectando ao Play Max..." translation="[0,410]" width="1280" height="36" horizAlign="center" color="0xaaaaaaff" font="font:MediumSystemFont" />
+        <Group id="osd" width="1280" height="720" translation="[0,0]">
+            <Rectangle width="1280" height="110" color="0x000000cc" />
+            <Label id="videoTitle" text="" translation="[36,18]" width="960" height="40" color="0xffffffff" font="font:LargeSystemFont" />
+            <Label id="videoState" text="" translation="[36,62]" width="960" height="30" color="0xaaaaaaff" font="font:SmallSystemFont" />
+            <Label id="qualityPill" text="" translation="[1000,22]" width="244" height="34" horizAlign="right" color="0xe5a00dff" font="font:MediumSystemFont" />
+            <Label id="liveLabel" text="● AO VIVO" visible="false" translation="[1000,62]" width="244" height="30" horizAlign="right" color="0xffff5555" font="font:SmallSystemFont" />
+        </Group>
+        <Group id="hud" translation="[20,490]" width="1240" height="200">
+            <Rectangle width="1240" height="200" color="0x090909dd" />
+            <Label text="Qualidade do stream" translation="[20,10]" width="250" height="26" color="0xaaaaaaff" font="font:SmallSystemFont" />
+            <Label id="qNow" text="-- Mbps" translation="[250,6]" width="160" height="32" horizAlign="right" color="0xe5a00dff" font="font:MediumSystemFont" />
+            <Group id="chartQ" translation="[20,42]" width="390" height="76" />
+            <Label text="Tráfego em tempo real" translation="[440,10]" width="260" height="26" color="0xaaaaaaff" font="font:SmallSystemFont" />
+            <Label id="tNow" text="-- Mbps" translation="[680,6]" width="150" height="32" horizAlign="right" color="0x4db8ffff" font="font:MediumSystemFont" />
+            <Group id="chartT" translation="[440,42]" width="390" height="76" />
+            <Label id="dBitrate" text="Bitrate: --" translation="[860,8]" width="360" height="24" color="0xffffffff" font="font:SmallSystemFont" />
+            <Label id="dBuffer" text="Buffer: --" translation="[860,32]" width="360" height="24" color="0xffffffff" font="font:SmallSystemFont" />
+            <Label id="dUnder" text="Underruns: 0" translation="[860,56]" width="360" height="24" color="0xffffffff" font="font:SmallSystemFont" />
+            <Label id="dFormat" text="H.264 / AAC" translation="[860,80]" width="360" height="24" color="0xaaaaaaff" font="font:SmallSystemFont" />
+            <Label id="dConn" text="Proxy PlayMax" translation="[860,104]" width="360" height="24" color="0xaaaaaaff" font="font:SmallSystemFont" />
+            <Label id="progressLabel" text="00:00 / 00:00" translation="[20,150]" width="240" height="26" color="0xffffffff" font="font:SmallSystemFont" />
+            <Label id="hintLabel" text="OK pausa · ←/→ seek · ↑ oculta HUD · Back sai" translation="[260,150]" width="960" height="26" horizAlign="right" color="0x888888ff" font="font:SmallSystemFont" />
+            <Rectangle translation="[20,180]" width="1200" height="6" color="0x333333ff" />
+            <Rectangle id="progressFill" translation="[20,180]" width="0" height="6" color="0xe5a00dff" />
+        </Group>
+        <Timer id="tickTimer" duration="1.0" repeat="true" />
+    </children>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/source/api.brs" />
+    <script type="text/brightscript" uri="PlayerView.brs" />
+</component>
