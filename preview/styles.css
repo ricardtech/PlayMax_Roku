@@ -203,7 +203,7 @@ button{color:inherit}
 .ep-drawer .ep-info{display:flex;flex-direction:column;flex:1;min-width:0}
 .ep-drawer .ep-info b{font-size:.72em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ep-drawer .ep-info small{font-size:.62em;color:var(--muted)}
-.player.info-off .player-top,.player.info-off .mini-hud,.player.info-off .player-bottom{opacity:0;pointer-events:none;transition:opacity .2s}
+.player.info-off .player-top,.player.info-off .player-bottom{opacity:0;pointer-events:none;transition:opacity .25s ease}
 
 /* ===== MODAL ===== */
 .modal{position:absolute;inset:0;background:rgba(0,0,0,.72);z-index:15;display:none;align-items:center;justify-content:center;padding:4%}
@@ -282,5 +282,21 @@ button{color:inherit}
 .player-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; z-index: 0; display: none; }
 .player.has-video .player-video { display: block; }
 .player.has-video.playing-real .stage { opacity: 0; pointer-events: none; transition: opacity .25s ease; }
-.player .stage { position: relative; z-index: 1; }
+.player .stage { position: absolute; inset: 0; z-index: 1; }
 .player .player-top, .player .mini-hud, .player .live-badge, .player .player-bottom, .player .player-drawer { z-index: 2; }
+
+/* Painel lateral de categorias fixo em 100% de altura */
+.view.catalog-view { overflow: hidden; display: flex; flex-direction: column; }
+.view.catalog-view > .split,
+.view.catalog-view > .split3 { flex: 1; height: 100%; min-height: 0; align-items: stretch; }
+.view.catalog-view .panel,
+.view.catalog-view .catalog-main,
+.view.catalog-view .detail-pane { height: 100%; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+
+/* Capas e logos reais nos cards */
+.card .thumb { position: relative; overflow: hidden; }
+.card .thumb .thumb-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
+.card .thumb .init { position: relative; z-index: 0; }
+.card .thumb .pill { z-index: 2; }
+.ch-item .logo { position: relative; overflow: hidden; }
+.ch-item .logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #111; }

@@ -175,6 +175,27 @@
     S.telemetry.unshift(ev);
     S.telemetry = S.telemetry.slice(0, 40);
     writeJSON("pm_roku_telemetry", S.telemetry);
+    if (typeof window.fetch === "function" && P.backendBase) {
+      try {
+        fetch(P.backendBase + "/api/telemetry/device", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          keepalive: true,
+          body: JSON.stringify({
+            device_id: S.device.mac,
+            platform: "roku",
+            app_id: "playmax-roku",
+            app_version: P.version,
+            user_agent: P.userAgent,
+            device_brand: "Roku",
+            os_name: "RokuOS",
+            device_type: "Smart TV",
+            event: eventName,
+            props: base
+          })
+        }).catch(function () {});
+      } catch (e) {}
+    }
   }
 
   function trackCdnProxyBlock(code, mediaTitle) {
@@ -701,21 +722,45 @@
     if (!P.backendBase || !seriesId) { if (cb) cb(null); return; }
     var url = P.backendBase + "/api/app/series-info?id=" + encodeURIComponent(seriesId) + "&device_id=" + encodeURIComponent(S.device.mac);
     fetchJsonSimple(url, function (d) {
-      if (d && Array.isArray(d.episodes)) {
+      var info = (d && d.detail && typeof d.detail === "object") ? d.detail : d;
+      if (info && Array.isArray(info.episodes)) {
         for (var i = 0; i < S.data.series.length; i++) {
           if (String(S.data.series[i].id) === String(seriesId)) {
-            S.data.series[i].episodes = d.episodes;
-            if (Array.isArray(d.seasons) && d.seasons.length) S.data.series[i].seasons = d.seasons;
+            S.data.series[i].episodes = info.episodes;
+            if (Array.isArray(info.seasons) && info.seasons.length) S.data.series[i].seasons = info.seasons;
             else {
               var seen = {}, sns = [];
-              for (var j = 0; j < d.episodes.length; j++) {
-                var sn = String(d.episodes[j].season || "1");
+              for (var j = 0; j < info.episodes.length; j++) {
+                var sn = String(info.episodes[j].season || "1");
                 if (!seen[sn]) { seen[sn] = true; sns.push(sn); }
               }
               if (sns.length) S.data.series[i].seasons = sns;
             }
-            if (d.info && d.info.plot) S.data.series[i].plot = d.info.plot;
+            if (info.plot) S.data.series[i].plot = info.plot;
+            if (info.cover) S.data.series[i].cover = info.cover;
+            if (info.year) S.data.series[i].year = info.year;
             cb && cb(S.data.series[i]);
+            return;
+          }
+        }
+      }
+      cb && cb(null);
+    });
+  }
+
+  function fetchVodInfo(vodId, cb) {
+    if (!P.backendBase || !vodId) { if (cb) cb(null); return; }
+    var url = P.backendBase + "/api/app/vod-info?id=" + encodeURIComponent(vodId) + "&device_id=" + encodeURIComponent(S.device.mac);
+    fetchJsonSimple(url, function (d) {
+      var info = (d && d.detail && typeof d.detail === "object") ? d.detail : d;
+      if (info && typeof info === "object") {
+        for (var i = 0; i < S.data.vods.length; i++) {
+          if (String(S.data.vods[i].id) === String(vodId)) {
+            if (info.plot) S.data.vods[i].plot = info.plot;
+            if (info.year) S.data.vods[i].year = info.year;
+            if (info.poster) S.data.vods[i].poster = info.poster;
+            if (info.duration_secs) S.data.vods[i].duration_secs = info.duration_secs;
+            cb && cb(S.data.vods[i]);
             return;
           }
         }
@@ -747,6 +792,6 @@
     nowTime: nowTime, ensureIdentity: ensureIdentity, makeDevice: makeDevice,
     setMac: setMac, clearMacOverride: clearMacOverride, isMac: isMac, normMac: normMac,
     formatDateBR: formatDateBR, checkPanelAuth: checkPanelAuth, applyPanelAuth: applyPanelAuth,
-    fetchBootstrapAndCatalogs: fetchBootstrapAndCatalogs, fetchSeriesInfo: fetchSeriesInfo, fetchChannelEpg: fetchChannelEpg
+    fetchBootstrapAndCatalogs: fetchBootstrapAndCatalogs, fetchSeriesInfo: fetchSeriesInfo, fetchVodInfo: fetchVodInfo, fetchChannelEpg: fetchChannelEpg
   };
 })();

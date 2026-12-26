@@ -1027,3 +1027,15 @@ parâmetros Roku preservados.
   - `preview/app.js`: `isCollapsibleScreen` agora oculta o menu lateral em todas as telas fora de `home`; `goBack` retorna diretamente para `home` (`Início`); `openPlayer` / `attachRealVideo` reproduzem streams reais via `/proxy/stream` com seek inicial para **Continuar assistindo**; `openSeries` e `resumeByKey` carregam episódios via `fetchSeriesInfo` sob demanda.
   - `components/MainScene.brs`: `setSidebarCollapsed(page <> "home" and page <> "activation")` e `onKeyEvent` (`key = "back"`) retornando direto para `home` (preservando apenas o retorno de episódios para lista de séries).
 - **Validação**: `bun build` em `preview/core.js` e `preview/app.js` OK; `./scripts/validate.sh` (BrighterScript) e `./scripts/build.sh` (`dist/PlayMax_Roku.zip`) aprovados sem erros.
+
+### 16.5 Correções de Capas, Painel Fixo, Episódios, Sinopse, Player VOD/OSD, Paginação, Aptabase e IP Real
+
+- **Causa raiz**:
+  1. `preview/app.js` não renderizava `<img src="...">` nos cards/listas (`poster`, `cover`, `logo`), exibindo apenas iniciais.
+  2. `.view` rolava o grid inteiro, fazendo `.panel` encolher conforme a altura da lista de categorias.
+  3. `/api/app/series-info` e `/api/app/vod-info` retornam `{ "detail": { ... } }`, mas `fetchSeriesInfo` esperava `episodes` na raiz e `openVod` não buscava `/api/app/vod-info`.
+  4. `.player .stage` havia recebido `position: relative` no override CSS (ocupando os 25% superiores do player), a barra de progresso não auto-ocultava (`info-off` após 4s) e erros de codec/container MP4/MKV no navegador não eram reportados em `#pState`.
+  5. `renderLive`/`renderVod`/`renderSeries` injetavam milhares de nós DOM de uma vez, causando lentidão no navegador.
+  6. `preview/core.js` (`track`) gravava apenas em `localStorage` sem enviar para `/api/telemetry/device` (Aptabase), e `Docker/src/routes/proxy.rs` não encaminhava `X-Forwarded-For`/`X-Real-IP` do cliente para o CDN Proxy.
+- **Arquivos alterados**: `preview/core.js`, `preview/app.js`, `preview/styles.css`, `Docker/src/routes/proxy.rs`.
+- **Validação**: `cargo test` (23/23), `bun build` (`preview/core.js` e `preview/app.js`), `./scripts/validate.sh` e `./scripts/build.sh` aprovados.

@@ -124,6 +124,8 @@ pub async fn stream_proxy(
         format!("{prefix}/{} (MSX; {os_label}; {model})", crate::config::APP_VERSION)
     };
     let range_hdr = req_headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    let client_ip = crate::services::aptabase::extract_client_ip(&req_headers);
+
 
     for (idx, candidate) in candidates.iter().take(max_attempts).enumerate() {
         let lower_cand = candidate.to_ascii_lowercase();
@@ -143,6 +145,11 @@ pub async fn stream_proxy(
                 .header(header::USER_AGENT, &iptv_ua);
             if send_origin {
                 req = req.header(header::ORIGIN, &state.config.public_msx_url);
+            }
+            if !client_ip.is_empty() {
+                req = req
+                    .header("X-Forwarded-For", &client_ip)
+                    .header("X-Real-IP", &client_ip);
             }
             if let Some(r) = range_hdr {
                 req = req.header(header::RANGE, r);
