@@ -672,7 +672,7 @@ sub showPage(page as String, focusMainFlag as Boolean)
         return
     end if
     m.page = page
-    setSidebarCollapsed(page = "live" or page = "vod" or page = "series")
+    setSidebarCollapsed(page <> "home" and page <> "activation")
     m.homeGroup.visible = (page = "home")
     m.catalogGroup.visible = (page = "live" or page = "vod" or page = "series" or page = "sports" or page = "favorites" or page = "history")
     m.activationGroup.visible = false
@@ -2296,36 +2296,22 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
     end if
     if key = "back" then
         if m.page = "activation" then return true
-        if m.sidebarCollapsed then
-            if m.page = "series" and m.seriesView = "episodes" then
-                m.seriesView = "list"
-                m.seriesDetail = invalid
-                renderSeries()
-                m.focusArea = "main"
-                m.itemList.setFocus(true)
-                return true
-            end if
-            setSidebarCollapsed(false)
-            focusSidebar()
-            return true
-        end if
         if m.page = "series" and m.seriesView = "episodes" then
             m.seriesView = "list"
             m.seriesDetail = invalid
-            showPage("series", true)
-            return true
-        end if
-        if m.focusArea <> "sidebar" then
-            if m.page = "search" then
-                focusSidebar()
-            else
-                focusSidebar()
-            end if
+            renderSeries()
+            m.focusArea = "main"
+            m.itemList.setFocus(true)
             return true
         end if
         if m.page <> "home" and m.authenticated then
+            setSidebarCollapsed(false)
             selectSidebar("home")
             showPage("home", true)
+            return true
+        end if
+        if m.focusArea <> "sidebar" then
+            focusSidebar()
             return true
         end if
         return false

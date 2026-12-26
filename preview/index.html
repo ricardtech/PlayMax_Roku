@@ -45,6 +45,7 @@
 
       <!-- PLAYER -->
       <div class="player" id="player">
+        <video id="pVideo" class="player-video" playsinline></video>
         <div class="stage">
           <img src="assets/logo.png" alt="Play Max" onerror="this.style.display='none'" />
           <div class="ptitle" id="pTitle">—</div>
@@ -137,6 +138,7 @@
   <div class="sim-status" id="simStatus">Informe o MAC e aplique para testar o primeiro acesso.</div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
 <script src="data.js"></script>
 <script src="core.js"></script>
 <script src="app.js"></script>

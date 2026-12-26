@@ -277,3 +277,10 @@ button{color:inherit}
 .player.live-mode .player-controls{justify-content:flex-end}
 .player.live-mode .player-bottom{padding:8px 12px}
 .player.live-mode .pbtn.back{margin-left:0}
+
+/* Video HTML5 / HLS real no preview */
+.player-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; z-index: 0; display: none; }
+.player.has-video .player-video { display: block; }
+.player.has-video.playing-real .stage { opacity: 0; pointer-events: none; transition: opacity .25s ease; }
+.player .stage { position: relative; z-index: 1; }
+.player .player-top, .player .mini-hud, .player .live-badge, .player .player-bottom, .player .player-drawer { z-index: 2; }

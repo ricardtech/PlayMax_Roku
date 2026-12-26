@@ -78,7 +78,7 @@
     for (var j = 0; j < teams.length; j++) { if (teams[j]) { var t = findChannelByName(teams[j]); if (t) return t; } }
     return null;
   }
-  function isCollapsibleScreen(screen) { return screen === "live" || screen === "vod" || screen === "series"; }
+  function isCollapsibleScreen(screen) { return screen !== "home"; }
   function seriesLatestEpisodeProgress(seriesId) {
     var best = null, bestU = -1;
     Object.keys(S.progress).forEach(function (k) {
@@ -120,16 +120,7 @@
   function goBack() {
     if (S.player) { closePlayer("back"); return; }
     if (S.modal) { closeModal(); focusFirst(); return; }
-    if (isCollapsibleScreen(S.screen) && !S.sidebarExpanded) {
-      S.sidebarExpanded = true;
-      renderChrome();
-      var active = document.querySelector('.nav-item[data-nav="' + S.screen + '"]');
-      if (active) setFocus(active, true);
-      return;
-    }
-    if (S.sidebarExpanded) S.sidebarExpanded = false;
-    if (S.screenHistory.length) { S.screen = S.screenHistory.pop(); S.sidebarExpanded = false; renderScreen(); focusFirst(); return; }
-    if (S.screen !== "home") { navigate("home"); return; }
+    if (S.screen !== "home") { navigate("home", { homeTop: true }); return; }
     toast("Você está no início do Play Max");
   }
   function visibleFocusables() {
@@ -468,7 +459,7 @@
     S.lastChannel = { id: String(ch.id), category_id: ch.category_id, name: ch.name };
     PM.writeJSON("pm_roku_last_channel", S.lastChannel);
     PM.track("Reproduziu Canal", { "Canal": ch.name, "Categoria": catName(D.live_categories, ch.category_id), "Tipo": "Canal ao Vivo" });
-    openPlayer({ type: "live", id: ch.id, title: ch.name, quality: ch.quality, category: catName(D.live_categories, ch.category_id), channel: ch }, opts || {});
+    openPlayer({ type: "live", id: ch.id, title: ch.name, quality: ch.quality, category: catName(D.live_categories, ch.category_id), primary_url: ch.primary_url || "", channel: ch }, opts || {});
   }
 
   /* ============================ FILMES ============================ */
@@ -521,7 +512,7 @@
   function playVod(id, opts) {
     var v = findVod(id); if (!v) return;
     closeModal();
-    var meta = { type: "vod", id: v.id, title: v.title, quality: v.quality, vod: v, category: catName(D.vod_categories, v.category_id), durationSec: 5400 };
+    var meta = { type: "vod", id: v.id, title: v.title, quality: v.quality, primary_url: v.primary_url || "", vod: v, category: catName(D.vod_categories, v.category_id), durationSec: 5400 };
     PM.track("Reproduziu Filme", { "Filme": v.title, "Categoria": meta.category, "Tipo": "Filme" });
     openPlayer(meta, opts || {});
   }
@@ -568,6 +559,14 @@
   function openSeries(id, opts) {
     opts = opts || {};
     var s = findSeries(id); if (!s) return;
+    if (S.realCatalogLoaded && (!s.episodes || !s.episodes.length) && !opts._fetched) {
+      toast("Carregando episódios…");
+      PM.fetchSeriesInfo(id, function () {
+        opts._fetched = true;
+        openSeries(id, opts);
+      });
+      return;
+    }
     if (opts.resume) {
       var lp = seriesLatestEpisodeProgress(s.id);
       if (lp) {
@@ -602,7 +601,7 @@
     return {
       type: "episode", id: ep.id, series_id: series.id, season: ep.season, episode_num: ep.episode_num,
       title: series.title + " · T" + ep.season + "E" + ep.episode_num + " · " + ep.title,
-      quality: series.quality, episode: ep, series: series, seriestitle: series.title,
+      quality: series.quality, primary_url: ep.primary_url || "", episode: ep, series: series, seriestitle: series.title,
       category: catName(D.series_categories, series.category_id),
       durationSec: durSecOf(ep.duration) || 2700
     };
@@ -715,8 +714,16 @@
     if (key.indexOf("ep:") === 0) {
       var parts = key.split(":");
       var sr = findSeries(parts[1]); if (!sr) { toast("Esta série não está disponível neste aparelho."); return; }
-      var ep = sr.episodes.filter(function (e) { return String(e.season) === String(parts[2]) && String(e.episode_num) === String(parts[3]); })[0];
-      if (ep) playEpisode(sr.id, ep.id, { resume: true });
+      var ep = (sr.episodes || []).filter(function (e) { return String(e.season) === String(parts[2]) && String(e.episode_num) === String(parts[3]); })[0];
+      if (ep) { playEpisode(sr.id, ep.id, { resume: true }); return; }
+      if (S.realCatalogLoaded) {
+        toast("Carregando episódio…");
+        PM.fetchSeriesInfo(sr.id, function (loaded) {
+          var ep2 = loaded && (loaded.episodes || []).filter(function (e) { return String(e.season) === String(parts[2]) && String(e.episode_num) === String(parts[3]); })[0];
+          if (ep2) playEpisode(sr.id, ep2.id, { resume: true });
+          else openSeries(sr.id, { _fetched: true });
+        });
+      }
       return;
     }
     if (key.indexOf("series:") === 0) openSeries(key.slice(7), { resume: true });
@@ -805,6 +812,75 @@
 
   /* ============================ PLAYER ============================ */
   var playerTimer = null;
+  var videoEl = document.getElementById("pVideo");
+  var hlsInstance = null;
+  function isRealStreamUrl(u) {
+    return !!(u && /^https?:\/\//i.test(u) && u.indexOf(".exemplo/") < 0);
+  }
+  function buildProxyStreamUrl(rawUrl, title) {
+    if (!P.backendBase) return rawUrl;
+    return P.backendBase + "/proxy/stream?url=" + encodeURIComponent(rawUrl) +
+      "&client=roku&app_version=" + encodeURIComponent(P.version) +
+      "&os_version=11.0&title=" + encodeURIComponent(title || "");
+  }
+  function destroyRealVideo() {
+    if (hlsInstance) { try { hlsInstance.destroy(); } catch (e) {} hlsInstance = null; }
+    if (videoEl) {
+      try { videoEl.pause(); videoEl.removeAttribute("src"); videoEl.load(); } catch (e) {}
+    }
+    playerEl.classList.remove("has-video", "playing-real");
+  }
+  function attachRealVideo(meta, startPos) {
+    destroyRealVideo();
+    if (!videoEl || !isRealStreamUrl(meta.primary_url)) return false;
+    var streamUrl = buildProxyStreamUrl(meta.primary_url, meta.title);
+    var isHls = /\.m3u8(\?|$)/i.test(meta.primary_url) || meta.type === "live";
+    playerEl.classList.add("has-video");
+    var seekedInitial = false;
+    function applyInitialSeek() {
+      if (seekedInitial || !startPos || startPos <= 5 || meta.type === "live") return;
+      seekedInitial = true;
+      try { if (isFinite(videoEl.duration) && videoEl.duration > startPos) videoEl.currentTime = startPos; } catch (e) {}
+    }
+    videoEl.onloadedmetadata = function () {
+      if (S.player && !S.player.live && isFinite(videoEl.duration) && videoEl.duration > 0) {
+        S.player.duration = Math.floor(videoEl.duration);
+      }
+      applyInitialSeek();
+    };
+    videoEl.onplaying = function () {
+      playerEl.classList.add("playing-real");
+      if (S.player) { S.player.stalled = false; S.player.playing = true; updatePlayerView(); }
+    };
+    videoEl.onwaiting = function () {
+      if (S.player) { S.player.stalled = true; updatePlayerView(); }
+    };
+    videoEl.ontimeupdate = function () {
+      if (!S.player || S.player.live) return;
+      if (isFinite(videoEl.currentTime)) S.player.position = Math.floor(videoEl.currentTime);
+      if (isFinite(videoEl.duration) && videoEl.duration > 0) S.player.duration = Math.floor(videoEl.duration);
+      updatePlayerView();
+    };
+    videoEl.onended = function () {
+      if (S.player && !S.player.live) { S.player.ended = true; S.player.playing = false; onPlayerCompleted(); }
+    };
+    videoEl.onerror = function () {
+      if (S.player) { S.player.stalled = true; updatePlayerView(); }
+    };
+    if (isHls && window.Hls && window.Hls.isSupported()) {
+      hlsInstance = new window.Hls({ enableWorker: true, lowLatencyMode: meta.type === "live" });
+      hlsInstance.loadSource(streamUrl);
+      hlsInstance.attachMedia(videoEl);
+      hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, function () {
+        applyInitialSeek();
+        videoEl.play().catch(function () {});
+      });
+    } else {
+      videoEl.src = streamUrl;
+      videoEl.play().catch(function () {});
+    }
+    return true;
+  }
   function openPlayer(meta, opts) {
     opts = opts || {};
     closeModal();
@@ -830,6 +906,7 @@
     document.getElementById("pLive").style.display = live ? "flex" : "none";
     document.getElementById("pEpisodesBtn").style.display = (meta.type === "episode" || meta.type === "series") ? "" : "none";
     applyPlayerMeta();
+    S.player.realVideo = attachRealVideo(meta, startPos);
     // Salva histórico e progresso inicial (~1s)
     PM.pushHistory(meta, startPos || 1, dur);
     setTimeout(function () {
@@ -864,7 +941,7 @@
   function playerTick() {
     var p = S.player; if (!p) return;
     p.tickCount++;
-    if (p.playing && !p.ended) {
+    if (p.playing && !p.ended && !p.realVideo) {
       if (p.live) p.position += 1;
       else {
         p.position += 1;
@@ -912,8 +989,8 @@
   }
   function togglePlay() {
     var p = S.player; if (!p || p.live) return;
-    if (p.ended) { p.ended = false; p.position = 0; p.playing = true; }
-    else p.playing = !p.playing;
+    if (p.ended) { p.ended = false; p.position = 0; p.playing = true; if (p.realVideo && videoEl) { videoEl.currentTime = 0; videoEl.play().catch(function () {}); } }
+    else { p.playing = !p.playing; if (p.realVideo && videoEl) { if (p.playing) videoEl.play().catch(function () {}); else videoEl.pause(); } }
     if (!p.playing) {
       if (!p.live) PM.saveProgress(p.meta, p.position, p.duration, true, false);
       else PM.syncProgress(p.meta, Math.max(1, p.position), 0, false);
@@ -924,6 +1001,7 @@
     var p = S.player; if (!p) return;
     if (p.live) { toast("Canal ao vivo não permite avançar ou retroceder."); return; }
     p.position = Math.max(0, Math.min(p.duration || 0, p.position + delta));
+    if (p.realVideo && videoEl) { try { videoEl.currentTime = p.position; } catch (e) {} }
     if (p.ended && p.position < p.duration) p.ended = false;
     PM.saveProgress(p.meta, p.position, p.duration, true, false);
     updatePlayerView();
@@ -1014,6 +1092,7 @@
     if (!p.live && !p.ended) PM.saveProgress(p.meta, Math.max(1, p.position), p.duration, true, false);
     if (p.ended) PM.saveProgress(p.meta, p.duration, p.duration, true, true);
     clearInterval(playerTimer); playerTimer = null;
+    destroyRealVideo();
     S.player = null; playerEl.classList.remove("on"); drawerEl.innerHTML = "";
     if (reason === "home") navigate("home", { homeTop: true });
     else { renderScreen(); focusFirst(); }
@@ -1180,14 +1259,25 @@
   var simMac = document.getElementById("simMac");
   var authCheckInFlight = false;
   function setSimStatus(msg) { if (simStatus) simStatus.textContent = msg; }
+  function onCatalogUpdate(stage) {
+    if (stage === "auth-changed") { renderScreen(); return; }
+    if (stage === "offline") {
+      PM.syncAll(function (n) {
+        if (!S.realCatalogLoaded && Object.keys(S.progress).length === 0) n = PM.seedCrossDeviceDemo();
+        if (n > 0 && S.screen !== "player" && !S.player) renderScreen();
+      });
+      return;
+    }
+    if (S.screen !== "player" && !S.player && !S.modal) {
+      renderScreen();
+      if (stage === "bootstrap") focusFirst();
+    }
+  }
   function enterHomeAfterAuth() {
     PM.setAuthenticated(true);
     PM.track("Abriu Aplicativo", { "Tela": "Início", "Status": "Ativo" });
     navigate("home", { homeTop: true });
-    PM.syncAll(function (n) {
-      if (Object.keys(S.progress).length === 0) n = PM.seedCrossDeviceDemo();
-      if (n > 0) renderScreen();
-    });
+    PM.fetchBootstrapAndCatalogs(onCatalogUpdate);
     setSimStatus("Liberado no Painel · usuário " + S.account.username + (S.account.expires_at ? " · validade " + PM.formatDateBR(S.account.expires_at) : ""));
   }
   function doPanelCheck(opts) {
@@ -1310,10 +1400,7 @@
   setTimeout(focusFirst, 50);
   startActivationPolling();
   if (S.authenticated) {
-    PM.syncAll(function (n) {
-      if (Object.keys(S.progress).length === 0) { n = PM.seedCrossDeviceDemo(); }
-      if (n > 0) { if (S.screen !== "player" && !S.player) { renderScreen(); } }
-    });
+    PM.fetchBootstrapAndCatalogs(onCatalogUpdate);
   }
   setInterval(function () { var c = document.getElementById("clock"); if (c) c.textContent = PM.nowTime(); }, 30000);
 })();

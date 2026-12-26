@@ -1014,3 +1014,16 @@ parâmetros Roku preservados.
   - `Docker/src/routes/telemetry.rs`: `report_device` (`/api/telemetry/device`) e `report_error` (`/api/telemetry/error`) validam tanto o header HTTP `User-Agent` quanto `payload.user_agent` via `is_automated_bot`, retornando `{ "ok": true, "blocked": true }` sem gravar no Aptabase nem na lista de dispositivos.
   - `Docker/src/routes/proxy.rs`: `stream_proxy` (`/proxy/stream`) corrigido e protegido para não enviar `StreamProxyError` ao Aptabase quando `is_automated_bot(raw_ua)` for verdadeiro.
 - **Validação**: `cargo test` executado em `Docker/` com **23/23 testes aprovados**.
+
+### 16.4 Correção do Preview (`preview/`), Player Real e Navegação Voltar/Menu Lateral
+
+- **Causa raiz**:
+  1. O `preview/` (`core.js` / `app.js`) consultava apenas `/api/v2/auth`, `/progress` e `/favorites`, mantendo `window.PM_DATA` (catálogo demo) mesmo após liberação do MAC, sem buscar `/api/app/bootstrap`, `/api/app/catalog/*`, `/api/app/series-info` e `/api/app/epg` no backend dedicado (`https://roku-api.ricardtv.top`). Com isso, canais, filmes, séries, favoritos e histórico reais não apareciam.
+  2. O player do preview (`index.html` / `app.js`) não possuía elemento `<video>` nem integração `hls.js`, exibindo apenas a tela estática do logo.
+  3. O botão **Voltar** (`goBack` em `preview/app.js` e `onKeyEvent` em `components/MainScene.brs`) expandia a sidebar sobre a tela atual e percorria `screenHistory` (`Séries -> Filmes -> Canais -> Início`), além de manter o menu lateral visível em telas secundárias (`Esportes`, `Favoritos`, `Histórico`, `Buscar`, `Configurações`).
+- **Arquivos e métodos alterados**:
+  - `preview/core.js`: adicionados `fetchBootstrapAndCatalogs`, `applyBootstrapPayload`, `normalizeSeriesItem`, `fetchSeriesInfo` e `fetchChannelEpg` consumindo `P.backendBase` (`https://roku-api.ricardtv.top`).
+  - `preview/index.html` e `preview/styles.css`: adicionados `<video id="pVideo" class="player-video">` e `hls.js@1.5.18`, ocultando `.stage` durante reprodução real.
+  - `preview/app.js`: `isCollapsibleScreen` agora oculta o menu lateral em todas as telas fora de `home`; `goBack` retorna diretamente para `home` (`Início`); `openPlayer` / `attachRealVideo` reproduzem streams reais via `/proxy/stream` com seek inicial para **Continuar assistindo**; `openSeries` e `resumeByKey` carregam episódios via `fetchSeriesInfo` sob demanda.
+  - `components/MainScene.brs`: `setSidebarCollapsed(page <> "home" and page <> "activation")` e `onKeyEvent` (`key = "back"`) retornando direto para `home` (preservando apenas o retorno de episódios para lista de séries).
+- **Validação**: `bun build` em `preview/core.js` e `preview/app.js` OK; `./scripts/validate.sh` (BrighterScript) e `./scripts/build.sh` (`dist/PlayMax_Roku.zip`) aprovados sem erros.

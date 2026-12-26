@@ -147,6 +147,8 @@
     modal: null,
     player: null,
     screenHistory: [],
+    realCatalogLoaded: false,
+    catalogLoading: false,
     lastCdnBlockAt: 0
   };
 
@@ -590,6 +592,148 @@
       });
   }
 
+  function normalizeSeriesItem(sr) {
+    if (!sr || typeof sr !== "object") return sr;
+    var eps = Array.isArray(sr.episodes) ? sr.episodes : [];
+    var seasons = Array.isArray(sr.seasons) && sr.seasons.length ? sr.seasons : [];
+    if (!seasons.length && eps.length) {
+      var seen = {};
+      for (var i = 0; i < eps.length; i++) {
+        var sn = String(eps[i].season || "1");
+        if (!seen[sn]) { seen[sn] = true; seasons.push(sn); }
+      }
+    }
+    if (!seasons.length) seasons = ["1"];
+    return {
+      id: String(sr.id != null ? sr.id : (sr.series_id || "")),
+      title: sr.title || sr.name || "Série",
+      category_id: String(sr.category_id != null ? sr.category_id : ""),
+      quality: sr.quality || "HD",
+      year: sr.year || "",
+      plot: sr.plot || "",
+      cover: sr.cover || sr.stream_icon || "",
+      seasons: seasons,
+      episodes: eps
+    };
+  }
+
+  function applyBootstrapPayload(d, isFull) {
+    if (!d || typeof d !== "object" || d.authenticated === false) return false;
+    if (d.account && typeof d.account === "object") {
+      if (d.account.username) S.account.username = String(d.account.username).replace(/^@/, "");
+      if (d.account.status) S.account.status = d.account.status;
+      if (d.account.expires_at) S.account.expires_at = d.account.expires_at;
+      saveAccount();
+    }
+    if (Array.isArray(d.live_categories) && (isFull || d.live_categories.length)) S.data.live_categories = d.live_categories;
+    if (Array.isArray(d.channels) && (isFull || d.channels.length)) S.data.channels = d.channels;
+    if (Array.isArray(d.vod_categories) && (isFull || d.vod_categories.length)) S.data.vod_categories = d.vod_categories;
+    if (Array.isArray(d.vods) && (isFull || d.vods.length)) S.data.vods = d.vods;
+    if (Array.isArray(d.series_categories) && (isFull || d.series_categories.length)) S.data.series_categories = d.series_categories;
+    if (Array.isArray(d.series) && (isFull || d.series.length)) S.data.series = d.series.map(normalizeSeriesItem);
+    if (Array.isArray(d.games) && (isFull || d.games.length)) S.data.games = d.games;
+    S.realCatalogLoaded = true;
+    return true;
+  }
+
+  function fetchJsonSimple(url, cb) {
+    if (typeof window.fetch !== "function") { cb(null); return; }
+    fetch(url, { headers: { "Accept": "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { cb(d); })
+      .catch(function () { cb(null); });
+  }
+
+  function fetchBootstrapAndCatalogs(onUpdate) {
+    if (!S.authenticated || !P.backendBase) return;
+    S.catalogLoading = true;
+    var mac = encodeURIComponent(S.device.mac);
+    fetchJsonSimple(P.backendBase + "/api/app/bootstrap?device_id=" + mac, function (boot) {
+      S.catalogLoading = false;
+      if (!boot) { if (onUpdate) onUpdate("offline"); return; }
+      if (boot.authenticated === false) {
+        if (boot.activation && (boot.activation.blocked || boot.activation.expired || boot.activation.is_pending)) {
+          applyPanelAuth(boot.activation);
+          if (onUpdate) onUpdate("auth-changed");
+        }
+        return;
+      }
+      applyBootstrapPayload(boot, false);
+      pushSyncLog("GET " + P.backendBase + "/api/app/bootstrap · catálogo inicial carregado");
+      if (onUpdate) onUpdate("bootstrap");
+
+      syncAll(function () { if (onUpdate) onUpdate("sync"); });
+
+      fetchJsonSimple(P.backendBase + "/api/app/catalog/live?device_id=" + mac, function (d) {
+        if (d && Array.isArray(d.channels)) {
+          if (Array.isArray(d.live_categories)) S.data.live_categories = d.live_categories;
+          S.data.channels = d.channels;
+          pushSyncLog("GET /api/app/catalog/live · " + d.channels.length + " canais");
+          if (onUpdate) onUpdate("live");
+        }
+      });
+      fetchJsonSimple(P.backendBase + "/api/app/catalog/vod?device_id=" + mac, function (d) {
+        if (d && Array.isArray(d.vods)) {
+          if (Array.isArray(d.vod_categories)) S.data.vod_categories = d.vod_categories;
+          S.data.vods = d.vods;
+          pushSyncLog("GET /api/app/catalog/vod · " + d.vods.length + " filmes");
+          if (onUpdate) onUpdate("vod");
+        }
+      });
+      fetchJsonSimple(P.backendBase + "/api/app/catalog/series?device_id=" + mac, function (d) {
+        if (d && Array.isArray(d.series)) {
+          if (Array.isArray(d.series_categories)) S.data.series_categories = d.series_categories;
+          S.data.series = d.series.map(normalizeSeriesItem);
+          pushSyncLog("GET /api/app/catalog/series · " + d.series.length + " séries");
+          if (onUpdate) onUpdate("series");
+        }
+      });
+      fetchJsonSimple(P.backendBase + "/api/app/catalog/sports", function (d) {
+        if (d && Array.isArray(d.games)) {
+          S.data.games = d.games;
+          if (onUpdate) onUpdate("sports");
+        }
+      });
+    });
+  }
+
+  function fetchSeriesInfo(seriesId, cb) {
+    if (!P.backendBase || !seriesId) { if (cb) cb(null); return; }
+    var url = P.backendBase + "/api/app/series-info?id=" + encodeURIComponent(seriesId) + "&device_id=" + encodeURIComponent(S.device.mac);
+    fetchJsonSimple(url, function (d) {
+      if (d && Array.isArray(d.episodes)) {
+        for (var i = 0; i < S.data.series.length; i++) {
+          if (String(S.data.series[i].id) === String(seriesId)) {
+            S.data.series[i].episodes = d.episodes;
+            if (Array.isArray(d.seasons) && d.seasons.length) S.data.series[i].seasons = d.seasons;
+            else {
+              var seen = {}, sns = [];
+              for (var j = 0; j < d.episodes.length; j++) {
+                var sn = String(d.episodes[j].season || "1");
+                if (!seen[sn]) { seen[sn] = true; sns.push(sn); }
+              }
+              if (sns.length) S.data.series[i].seasons = sns;
+            }
+            if (d.info && d.info.plot) S.data.series[i].plot = d.info.plot;
+            cb && cb(S.data.series[i]);
+            return;
+          }
+        }
+      }
+      cb && cb(null);
+    });
+  }
+
+  function fetchChannelEpg(channelId, cb) {
+    if (!P.backendBase || !channelId) { if (cb) cb([]); return; }
+    var url = P.backendBase + "/api/app/epg?id=" + encodeURIComponent(channelId) + "&device_id=" + encodeURIComponent(S.device.mac);
+    fetchJsonSimple(url, function (d) {
+      var items = d && Array.isArray(d.items) ? d.items : [];
+      if (items.length) S.data.epg[String(channelId)] = items;
+      cb && cb(items);
+    });
+  }
+
   window.PM = {
     S: S, P: P, track: track, trackCdnProxyBlock: trackCdnProxyBlock,
     saveProgress: saveProgress, syncProgress: syncProgress, progressKey: progressKey,
@@ -602,6 +746,7 @@
     writeJSON: writeJSON, readJSON: readJSON, deriveMac: deriveMac, randomHex: randomHex,
     nowTime: nowTime, ensureIdentity: ensureIdentity, makeDevice: makeDevice,
     setMac: setMac, clearMacOverride: clearMacOverride, isMac: isMac, normMac: normMac,
-    formatDateBR: formatDateBR, checkPanelAuth: checkPanelAuth, applyPanelAuth: applyPanelAuth
+    formatDateBR: formatDateBR, checkPanelAuth: checkPanelAuth, applyPanelAuth: applyPanelAuth,
+    fetchBootstrapAndCatalogs: fetchBootstrapAndCatalogs, fetchSeriesInfo: fetchSeriesInfo, fetchChannelEpg: fetchChannelEpg
   };
 })();
