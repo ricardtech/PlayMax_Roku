@@ -1005,3 +1005,12 @@ parâmetros Roku preservados.
 | `README.md` | Atualizado | Badge/versão 8.0.0, respostas técnicas (DNS dual-stack, live, esportes, histórico cross-device, telemetria Roku, controles player), testes e estrutura |
 | `DOCUMENTACAO_COMPLETA.md` | Atualizado | Arquitetura, módulos, componentes, contratos v2/backend/DoH, telemetria, registry, preview, patch, testes, versionamento e inventário 8.0.0 |
 | `PlayMax_TVMSX` | **Não alterado** | Patch isolado apenas em `backend_patch/` |
+
+### 16.3 Proteção Anti-Bot no Backend Roku (`Docker/`)
+
+- **Causa raiz**: Crawlers, scanners, ferramentas CLI (`curl`, `wget`, `python-requests`, `go-http-client`, `playwright`, `puppeteer`, `uptime`, etc.) e robôs de servidores acessavam endpoints públicos do backend Roku, disparando chamadas ao Painel Unificado e enviando eventos/erros falsos ao Aptabase.
+- **Arquivos e métodos alterados**:
+  - `Docker/src/routes/msx.rs`: `is_automated_bot` expandido com tokens de monitoramento/CLI (`uptime`, `monitoring`, `check_http`, `httpx`, `aiohttp`), `resolve_auth` e `track_app_open_if_human` bloqueando robôs, e `proxy_painel_sync` (`/api/app/favorites`, `/api/app/progress`) agora inspeciona `HeaderMap` e bloqueia robôs antes de encaminhar ao Painel Unificado.
+  - `Docker/src/routes/telemetry.rs`: `report_device` (`/api/telemetry/device`) e `report_error` (`/api/telemetry/error`) validam tanto o header HTTP `User-Agent` quanto `payload.user_agent` via `is_automated_bot`, retornando `{ "ok": true, "blocked": true }` sem gravar no Aptabase nem na lista de dispositivos.
+  - `Docker/src/routes/proxy.rs`: `stream_proxy` (`/proxy/stream`) corrigido e protegido para não enviar `StreamProxyError` ao Aptabase quando `is_automated_bot(raw_ua)` for verdadeiro.
+- **Validação**: `cargo test` executado em `Docker/` com **23/23 testes aprovados**.

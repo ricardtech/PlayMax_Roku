@@ -238,23 +238,25 @@ pub async fn stream_proxy(
     state.traffic.inc_failover();
     let detected = crate::services::device_detector::detect_device(None, raw_ua);
     let client_ip = crate::services::aptabase::extract_client_ip(&req_headers);
-    crate::services::aptabase::track_error_async(
-        state.http.clone(),
-        device_tag.to_string(),
-        "StreamProxyError".to_string(),
-        format!("Todas as origens de stream falharam para '{}'", q.title.as_deref().unwrap_or("stream")),
-        format!("URLs testadas: {}", candidates.join(" | ")),
-        detected.os_family.clone(),
-        detected.os_version.unwrap_or_default(),
-        json!({
-            "Código do Dispositivo": device_tag,
-            "Marca": detected.brand,
-            "Mídia": q.title,
-            "Tentativas": candidates.len(),
-            "IP": client_ip,
-            "Versão App": crate::config::app_version_label()
-        }),
-    );
+    if !crate::routes::msx::is_automated_bot(raw_ua) {
+        crate::services::aptabase::track_error_async(
+            state.http.clone(),
+            device_tag.to_string(),
+            "StreamProxyError".to_string(),
+            format!("Todas as origens de stream falharam para '{}'", q.title.as_deref().unwrap_or("stream")),
+            format!("URLs testadas: {}", candidates.join(" | ")),
+            detected.os_family.clone(),
+            detected.os_version.unwrap_or_default(),
+            json!({
+                "Código do Dispositivo": device_tag,
+                "Marca": detected.brand,
+                "Mídia": q.title,
+                "Tentativas": candidates.len(),
+                "IP": client_ip,
+                "Versão App": crate::config::app_version_label()
+            }),
+        );
+    }
     (
         StatusCode::BAD_GATEWAY,
         Json(json!({ "error": "Todas as origens de stream falharam" })),

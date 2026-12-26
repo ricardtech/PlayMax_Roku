@@ -209,6 +209,7 @@ pub fn is_automated_bot(user_agent: &str) -> bool {
         "slackbot", "linkedinbot", "headless", "phantomjs", "playwright", "puppeteer", "selenium",
         "webdriver", "curl/", "wget/", "python-requests", "python-urllib", "go-http-client",
         "scrapy", "zgrab", "censys", "shodan", "masscan", "nuclei", "nikto", "nmap",
+        "uptime", "monitoring", "check_http", "httpx", "aiohttp",
     ];
     BOT_TOKENS.iter().any(|t| ua.contains(t))
 }
@@ -462,11 +463,23 @@ pub async fn get_account_json(
 /// Proxy leve para sincronizar Favoritos e Histórico com o Painel Unificado (`/api/v2/favorites` e `/api/v2/progress`).
 pub async fn proxy_painel_sync(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     method: axum::http::Method,
     uri: axum::http::Uri,
     body: axum::body::Bytes,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
+    let ua = headers
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if is_automated_bot(ua) {
+        return (
+            axum::http::StatusCode::OK,
+            Json(serde_json::json!({ "items": [], "blocked": true })),
+        )
+            .into_response();
+    }
     let path_suffix = if uri.path().contains("favorites") {
         "/api/v2/favorites"
     } else {

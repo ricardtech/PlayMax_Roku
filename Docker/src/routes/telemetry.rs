@@ -119,6 +119,18 @@ pub async fn report_device(
         .unwrap_or("");
     let ua = payload.user_agent.as_deref().unwrap_or(header_ua);
 
+    // Bloqueia robôs/crawlers/CLIs (no header HTTP ou no payload): não polui o Aptabase nem a lista de dispositivos.
+    if (!header_ua.trim().is_empty() && crate::routes::msx::is_automated_bot(header_ua))
+        || crate::routes::msx::is_automated_bot(ua)
+    {
+        return Json(json!({
+            "ok": true,
+            "blocked": true,
+            "device_id": payload.device_id.unwrap_or_else(|| "SMART-TV".to_string()),
+            "platform": "roku"
+        }));
+    }
+
     let mut detected = device_detector::detect_device(payload.platform.as_deref(), ua);
     let is_roku = detected.os_family.eq_ignore_ascii_case("RokuOS")
         || payload
@@ -305,9 +317,7 @@ pub async fn report_device(
         props["Mensagem do Erro"] = json!(msg);
     }
 
-    if !crate::routes::msx::is_automated_bot(&ua) {
-        aptabase::track_event_async(state.http.clone(), event_name, device_id.clone(), props);
-    }
+    aptabase::track_event_async(state.http.clone(), event_name, device_id.clone(), props);
 
     Json(json!({
         "ok": true,
@@ -343,6 +353,10 @@ pub async fn report_error(
         .get("user-agent")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
+    // Bloqueia robôs/crawlers/CLIs: não envia erro falso ao Aptabase.
+    if crate::routes::msx::is_automated_bot(ua) {
+        return Json(json!({ "ok": true, "blocked": true }));
+    }
     let mut detected = device_detector::detect_device(payload.platform.as_deref(), ua);
     let is_roku = detected.os_family.eq_ignore_ascii_case("RokuOS")
         || payload
