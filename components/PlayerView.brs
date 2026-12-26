@@ -1,24 +1,31 @@
+' PlayMax Roku - Player SceneGraph (HUD compacto, barra de controles, progresso v2)
 sub init()
     m.video = m.top.findNode("video")
     m.osd = m.top.findNode("osd")
-    m.hud = m.top.findNode("hud")
     m.loadingLogo = m.top.findNode("loadingLogo")
     m.loadingText = m.top.findNode("loadingText")
     m.videoTitle = m.top.findNode("videoTitle")
     m.videoState = m.top.findNode("videoState")
-    m.qualityPill = m.top.findNode("qualityPill")
     m.liveLabel = m.top.findNode("liveLabel")
     m.qNow = m.top.findNode("qNow")
     m.tNow = m.top.findNode("tNow")
-    m.dBitrate = m.top.findNode("dBitrate")
-    m.dBuffer = m.top.findNode("dBuffer")
-    m.dUnder = m.top.findNode("dUnder")
-    m.dFormat = m.top.findNode("dFormat")
-    m.dConn = m.top.findNode("dConn")
     m.progressLabel = m.top.findNode("progressLabel")
     m.progressFill = m.top.findNode("progressFill")
-    m.chartQ = m.top.findNode("chartQ")
-    m.chartT = m.top.findNode("chartT")
+    m.hintLabel = m.top.findNode("hintLabel")
+    m.episodesPanel = m.top.findNode("episodesPanel")
+    m.episodesText = m.top.findNode("episodesText")
+    m.episodesTitle = m.top.findNode("episodesTitle")
+    m.episodesHint = m.top.findNode("episodesHint")
+
+    m.ctrlGroups = []
+    m.ctrlBgs = []
+    m.ctrlLabels = []
+    for i = 0 to 6
+        m.ctrlGroups.Push(m.top.findNode("ctrl" + i.ToStr()))
+        m.ctrlBgs.Push(m.top.findNode("ctrlBg" + i.ToStr()))
+        m.ctrlLabels.Push(m.top.findNode("ctrlLbl" + i.ToStr()))
+    end for
+
     m.tickTimer = m.top.findNode("tickTimer")
     m.tickTimer.observeField("fire", "onTick")
     m.top.observeField("playItem", "onPlayItem")
@@ -28,10 +35,16 @@ sub init()
     m.profileId = ""
     m.item = invalid
     m.hudVisible = true
-    m.qSamples = []
-    m.tSamples = []
-    m.barsQ = []
-    m.barsT = []
+    m.osd.visible = true
+    m.episodesPanel.visible = false
+    m.episodeOpen = false
+    m.episodeIndex = 0
+    m.episodes = []
+    m.controlIndex = 0
+    m.audioTracks = ["Português", "Original"]
+    m.audioIdx = 0
+    m.subtitleTracks = ["Desligada", "Português", "Inglês"]
+    m.subtitleIdx = 0
     m.underruns = 0
     m.tickCount = 0
     m.wasBuffering = false
@@ -47,21 +60,10 @@ sub init()
     m.lastSavedAt = 0
     m.mac = ""
     m.finishAfter = 0
-    m.buildChartBars(m.chartQ, m.barsQ, "0xe5a00dff")
-    m.buildChartBars(m.chartT, m.barsT, "0x4db8ffff")
-end sub
-
-sub buildChartBars(group as Object, bars as Object, colorValue as String)
-    bars.Clear()
-    for i = 0 to 23
-        bar = CreateObject("roSGNode", "Rectangle")
-        bar.width = 12
-        bar.height = 2
-        bar.translation = [i * 15.5, 74]
-        bar.color = colorValue
-        group.appendChild(bar)
-        bars.Push(bar)
-    end for
+    m.live = false
+    m.mediaType = "vod"
+    m.lastState = ""
+    refreshControls()
 end sub
 
 sub onPlayItem()
@@ -78,8 +80,11 @@ sub onPlayItem()
     m.top.closed = false
     m.top.exitReason = ""
     m.hudVisible = true
-    m.hud.visible = true
     m.osd.visible = true
+    m.episodesPanel.visible = false
+    m.episodeOpen = false
+    m.episodeIndex = 0
+    m.controlIndex = 0
     m.tickCount = 0
     m.underruns = 0
     m.wasBuffering = false
@@ -92,8 +97,7 @@ sub onPlayItem()
     m.playStartedAt = 0
     m.lastSavedAt = 0
     m.finishAfter = 0
-    m.qSamples.Clear()
-    m.tSamples.Clear()
+    m.lastState = ""
     m.sourceIdx = 0
     m.sources = buildSources(item)
     m.live = PMToStr(PMGetAA(item, "type", "vod")) = "live"
@@ -105,35 +109,27 @@ sub onPlayItem()
     m.baseMbps = qualityToMbps(m.quality)
     m.startPos = PMFloat(PMGetAA(item, "startPos", 0), 0)
     m.durationHint = PMFloat(PMGetAA(item, "duration", 0), 0)
+    m.episodes = []
+    epRaw = PMGetAA(item, "episodes", invalid)
+    if PMIsArray(epRaw) then m.episodes = epRaw
+    m.audioTracks = ["Português", "Original"]
+    m.audioIdx = 0
+    m.subtitleTracks = ["Desligada", "Português", "Inglês"]
+    m.subtitleIdx = 0
+    findCurrentEpisodeIndex()
     m.videoTitle.text = m.title
-    m.qualityPill.text = m.quality
     m.liveLabel.visible = m.live
+    m.qNow.text = qualityShort(m.quality)
+    m.tNow.text = (m.baseMbps * 0.9).ToStr() + " Mbps"
     m.loadingLogo.visible = true
     m.loadingText.visible = true
-    m.loadingText.text = "Conectando ao Play Max..."
+    m.loadingText.text = "Conectando..."
     m.videoState.text = "Carregando..."
     m.progressLabel.text = "00:00 / 00:00"
     m.progressFill.width = 0
-    for i = 0 to 23
-        m.qSamples.Push(m.baseMbps * 0.92)
-        m.tSamples.Push(m.baseMbps * 0.88)
-    end for
-    m.drawChart(m.chartQ, m.barsQ, m.qSamples)
-    m.drawChart(m.chartT, m.barsT, m.tSamples)
-    m.qNow.text = m.baseMbps.ToStr() + " Mbps"
-    m.tNow.text = (m.baseMbps * 0.9).ToStr() + " Mbps"
-    m.dBitrate.text = "Bitrate: " + Int(m.baseMbps * 1000).ToStr() + " kbps"
-    m.dBuffer.text = "Buffer: 0%"
-    m.dUnder.text = "Underruns: 0"
-    m.dConn.text = "Proxy PlayMax · v" + PMToStr(PMGetAA(m.cfg, "version", "1.0.0"))
-    if m.live then
-        m.dFormat.text = "HLS (.m3u8) · AO VIVO"
-    else if m.streamFormat = "hls" then
-        m.dFormat.text = "HLS (.m3u8) · VOD"
-    else
-        m.dFormat.text = "MP4 · VOD"
-    end if
-    m.telemetryTick = 0
+    m.hintLabel.text = "OK ativa · Esquerda/Direita escolhem · Retroceder/Avançar 10s · Cima/Baixo ocultam controles"
+    refreshTrackLists()
+    refreshControls()
     m.tickTimer.control = "start"
     if m.sources.Count() = 0 then
         m.failPlayback("Nenhuma fonte de stream disponível")
@@ -144,7 +140,11 @@ sub onPlayItem()
         if Instr(1, LCASE(firstRaw), ".m3u8") > 0 then m.streamFormat = "hls" else m.streamFormat = "mp4"
     end if
     sendPlayTelemetry()
-    sendProgress(false, 0, 0, false)
+    if m.live then
+        sendProgress(true, 1, 0, false)
+    else
+        sendProgress(true, 0, 0, false)
+    end if
     playSource(m.sourceIdx)
 end sub
 
@@ -172,13 +172,21 @@ function qualityToMbps(q as String) as Float
     return 1.9
 end function
 
+function qualityShort(q as String) as String
+    qq = UCase(q)
+    if Instr(1, qq, "FHD") > 0 or Instr(1, qq, "1080") > 0 or Instr(1, qq, "4K") > 0 or Instr(1, qq, "2160") > 0 then return "FHD"
+    if Instr(1, qq, "HD") > 0 or Instr(1, qq, "720") > 0 then return "HD"
+    return "SD"
+end function
+
 function proxyUrlFor(raw as String) as String
+    base = PMToStr(PMGetAA(m.cfg, "backendBase", "https://pmtv.top"))
     if Left(raw, 4) = "http" then
         params = { url: raw, title: m.title, device_id: m.mac }
-        return PMBuildUrl(PMToStr(PMGetAA(m.cfg, "apiBase", "https://pmtv.top")), "/proxy/stream", params)
+        return PMBuildUrl(base, "/proxy/stream", params)
     end if
     if Left(raw, 1) = "/" then
-        return PMToStr(PMGetAA(m.cfg, "apiBase", "https://pmtv.top")) + raw
+        return base + raw
     end if
     return raw
 end function
@@ -210,17 +218,8 @@ sub playSource(idx as Integer)
     m.video.control = "play"
     m.loadingLogo.visible = true
     m.loadingText.visible = true
-    m.loadingText.text = "Carregando fonte " + (idx + 1).ToStr() + " de " + m.sources.Count().ToStr() + "..."
+    m.loadingText.text = "Carregando " + m.title + "..."
     m.videoState.text = "Carregando..."
-    if m.streamFormat = "hls" then
-        if m.live then
-            m.dFormat.text = "HLS (.m3u8) · AO VIVO"
-        else
-            m.dFormat.text = "HLS (.m3u8) · VOD"
-        end if
-    else
-        m.dFormat.text = "MP4 · VOD"
-    end if
 end sub
 
 sub onTick()
@@ -236,8 +235,12 @@ sub onTick()
         if not m.errorHandled then
             m.errorHandled = true
             errMsg = PMToStr(m.video.errorMsg)
-            if errMsg = "" then errMsg = "Erro de reprodução"
-            sendErrorTelemetry(errCode, errMsg)
+            cdnCode = detectCdnCode(errCode, errMsg)
+            if cdnCode <> "" then
+                PMTrackCdnBlock(m.top, "onPlayerApiResponse", m.cfg, m.device, m.profileId, cdnCode, m.title, m.mediaType)
+            else
+                sendErrorTelemetry(errCode, errMsg)
+            end if
             if m.sourceIdx + 1 < m.sources.Count() then
                 playSource(m.sourceIdx + 1)
             else
@@ -256,30 +259,34 @@ sub onTick()
             m.playStartedAt = m.tickCount
             m.loadingLogo.visible = false
             m.loadingText.visible = false
+            refreshTrackLists()
             if not m.live and m.startPos > 2 then
                 m.video.seek = m.startPos
             end if
         end if
         if m.live then
-            m.videoState.text = "AO VIVO · HLS"
+            m.videoState.text = "AO VIVO"
         else
-            m.videoState.text = "Reproduzindo · " + m.streamFormat.ToUpper()
+            m.videoState.text = "Reproduzindo"
         end if
     else if state = "paused" then
         m.videoState.text = "Pausado"
     else if state = "buffering" then
-        m.videoState.text = "Bufferizando..."
+        m.videoState.text = "Carregando..."
         if not m.wasBuffering then
             m.wasBuffering = true
             m.underruns = m.underruns + 1
-            sendTelemetry("buffer_stall", { media_title: m.title, media_id: mediaId(), media_type: m.mediaType, player_state: "buffering", underruns: m.underruns })
+            sendTelemetry("Instabilidade no Canal", { media_title: m.title, media_id: mediaId(), media_type: m.mediaType, player_state: "buffering", underruns: m.underruns })
         end if
     else
         m.videoState.text = "Carregando..."
     end if
     if state <> "buffering" then m.wasBuffering = false
+    if state <> m.lastState then
+        m.lastState = state
+        refreshControls()
+    end if
     m.osd.visible = m.hudVisible
-    m.hud.visible = m.hudVisible
 
     si = m.video.streamInfo
     measured = 0.0
@@ -299,20 +306,9 @@ sub onTick()
     if PMIsAA(bs) then bufferPct = PMFloat(PMGetAA(bs, "percentage", 0), 0)
     if bufferPct <= 1 and bufferPct > 0 then bufferPct = bufferPct * 100
     if state = "playing" and bufferPct < 1 then bufferPct = 85
-    m.qSamples.Push(declaredMbps)
-    m.tSamples.Push(trafficMbps)
-    if m.qSamples.Count() > 24 then m.qSamples.Shift()
-    if m.tSamples.Count() > 24 then m.tSamples.Shift()
-    m.drawChart(m.chartQ, m.barsQ, m.qSamples)
-    m.drawChart(m.chartT, m.barsT, m.tSamples)
-    m.qNow.text = declaredMbps.ToStr() + " Mbps"
-    m.tNow.text = trafficMbps.ToStr() + " Mbps"
-    m.dBitrate.text = "Bitrate: " + Int(declared / 1000).ToStr() + " kbps"
-    m.dBuffer.text = "Buffer: " + Int(bufferPct).ToStr() + "%"
-    m.dUnder.text = "Underruns: " + m.underruns.ToStr()
-    if state = "playing" and m.video.videoFormat <> "" then
-        m.dFormat.text = m.streamFormat.ToUpper() + " " + m.liveLabelTextFor(state) + " · " + m.video.videoFormat
-    end if
+    m.qNow.text = qualityShort(m.quality)
+    m.tNow.text = formatMbps(trafficMbps)
+
     curPos = m.video.position
     dur = m.video.duration
     if not m.live then
@@ -335,7 +331,7 @@ sub onTick()
         m.progressLabel.text = PMFormatTime(curPos) + " / " + PMFormatTime(dur)
     else
         m.progressFill.width = 1200
-        m.progressLabel.text = "AO VIVO · " + PMFormatTime(curPos)
+        m.progressLabel.text = "AO VIVO"
     end if
     if state = "playing" and m.tickCount - m.telemetryTick >= 15 then
         m.telemetryTick = m.tickCount
@@ -343,34 +339,321 @@ sub onTick()
     end if
 end sub
 
-function liveLabelTextFor(state as String) as String
-    if m.live then return "AO VIVO"
-    return "VOD"
+function formatMbps(v as Float) as String
+    s = v.ToStr()
+    dotPos = Instr(1, s, ".")
+    if dotPos > 0 then s = Left(s, dotPos + 1)
+    return s + " Mbps"
 end function
 
-sub drawChart(group as Object, bars as Object, samples as Object)
-    if not PMIsArray(samples) or samples.Count() = 0 then return
-    maxV = 1.0
-    for each v in samples
-        if v > maxV then maxV = v
+function detectCdnCode(errCode as Dynamic, errMsg as String) as String
+    msg = PMToStr(errMsg)
+    for each code in ["401", "403", "404", "423", "451", "408", "504"]
+        if Instr(1, msg, code) > 0 then return code
     end for
-    maxV = maxV * 1.18
-    count = samples.Count()
-    offset = 24 - count
-    for i = 0 to 23
-        bar = bars[i]
-        if i < offset then
-            bar.height = 2
-            bar.translation = [i * 15.5, 74]
+    ec = PMToStr(errCode)
+    if ec = "401" or ec = "403" or ec = "404" or ec = "423" or ec = "451" then return ec
+    return ""
+end function
+
+sub refreshTrackLists()
+    if m.video.hasField("availableAudioTracks") then
+        try
+            arr = m.video.availableAudioTracks
+            if PMIsArray(arr) and arr.Count() > 0 then
+                list = []
+                for each t in arr
+                    lbl = PMToStr(PMGetAA(t, "description", PMGetAA(t, "language", PMToStr(t))))
+                    if lbl = "" then lbl = PMToStr(t)
+                    list.Push(lbl)
+                end for
+                if list.Count() > 0 then
+                    m.audioTracks = list
+                    if m.audioIdx >= list.Count() then m.audioIdx = 0
+                end if
+            end if
+        catch e
+            ' mantem lista amigavel
+        end try
+    end if
+    if m.video.hasField("availableSubtitleTracks") then
+        try
+            arr = m.video.availableSubtitleTracks
+            if PMIsArray(arr) and arr.Count() > 0 then
+                list = ["Desligada"]
+                for each t in arr
+                    lbl = PMToStr(PMGetAA(t, "description", PMGetAA(t, "language", PMToStr(t))))
+                    if lbl = "" then lbl = PMToStr(t)
+                    list.Push(lbl)
+                end for
+                m.subtitleTracks = list
+                if m.subtitleIdx >= list.Count() then m.subtitleIdx = 0
+            end if
+        catch e
+            ' mantem lista amigavel
+        end try
+    end if
+end sub
+
+sub refreshControls()
+    paused = false
+    try
+        paused = (m.video.state = "paused")
+    catch e
+        paused = false
+    end try
+    if paused then
+        m.ctrlLabels[0].text = "▶ Iniciar"
+    else
+        m.ctrlLabels[0].text = "⏸ Pausar"
+    end if
+    m.ctrlLabels[1].text = "⏪ 10s"
+    m.ctrlLabels[2].text = "⏩ 10s"
+    hasEpisodes = (m.mediaType = "episode" or m.mediaType = "series") and PMIsArray(m.episodes) and m.episodes.Count() > 0
+    if hasEpisodes then
+        m.ctrlLabels[3].text = "Temporadas/Episódios"
+        m.ctrlGroups[3].visible = true
+    else
+        m.ctrlGroups[3].visible = false
+    end if
+    m.ctrlLabels[4].text = "Áudio: " + trackLabel(m.audioTracks, m.audioIdx)
+    m.ctrlLabels[5].text = "Legenda: " + trackLabel(m.subtitleTracks, m.subtitleIdx)
+    m.ctrlLabels[6].text = "↩ Voltar"
+    for i = 0 to 6
+        if not controlVisible(i) and m.controlIndex = i then m.controlIndex = 0
+        if i = m.controlIndex then
+            m.ctrlBgs[i].color = "0xe5a00dff"
+            m.ctrlLabels[i].color = "0x000000ff"
         else
-            v = samples[i - offset]
-            h = Int((v / maxV) * 70)
-            if h < 2 then h = 2
-            if h > 74 then h = 74
-            bar.height = h
-            bar.translation = [i * 15.5, 76 - h]
+            m.ctrlBgs[i].color = "0x1a1a1aff"
+            m.ctrlLabels[i].color = "0xffffffff"
         end if
     end for
+end sub
+
+function trackLabel(list as Object, idx as Integer) as String
+    if not PMIsArray(list) or list.Count() = 0 then return "Padrão"
+    if idx < 0 or idx >= list.Count() then return PMToStr(list[0])
+    return PMToStr(list[idx])
+end function
+
+function controlVisible(idx as Integer) as Boolean
+    if idx < 0 or idx > 6 then return false
+    if idx = 3 then return m.ctrlGroups[3].visible
+    return true
+end function
+
+sub moveControl(dir as Integer)
+    idx = m.controlIndex
+    for hop = 1 to 7
+        idx = idx + dir
+        if idx < 0 then idx = 6
+        if idx > 6 then idx = 0
+        if controlVisible(idx) then
+            m.controlIndex = idx
+            exit for
+        end if
+    end for
+    refreshControls()
+end sub
+
+sub activateCurrent()
+    idx = m.controlIndex
+    if idx = 0 then
+        togglePlay()
+    else if idx = 1 then
+        seekRelative(-10)
+    else if idx = 2 then
+        seekRelative(10)
+    else if idx = 3 then
+        openEpisodesPanel()
+    else if idx = 4 then
+        cycleAudio()
+    else if idx = 5 then
+        cycleSubtitle()
+    else if idx = 6 then
+        closePlayer("back")
+    end if
+end sub
+
+sub togglePlay()
+    if m.closed or m.item = invalid then return
+    if m.video.state = "playing" then
+        m.video.control = "pause"
+        saveProgress(true, "pause")
+    else if m.video.state = "paused" then
+        m.video.control = "play"
+    end if
+    refreshControls()
+end sub
+
+sub cycleAudio()
+    if not PMIsArray(m.audioTracks) or m.audioTracks.Count() = 0 then return
+    m.audioIdx = (m.audioIdx + 1) mod m.audioTracks.Count()
+    if m.video.hasField("audioTrack") then
+        try
+            m.video.audioTrack = PMToStr(m.audioTracks[m.audioIdx])
+        catch e
+            ' apenas rotulo visual se a faixa nao existir no stream
+        end try
+    end if
+    refreshControls()
+end sub
+
+sub cycleSubtitle()
+    if not PMIsArray(m.subtitleTracks) or m.subtitleTracks.Count() = 0 then return
+    m.subtitleIdx = (m.subtitleIdx + 1) mod m.subtitleTracks.Count()
+    if m.video.hasField("subtitleTrack") then
+        try
+            if m.subtitleIdx = 0 then
+                m.video.subtitleTrack = ""
+            else
+                m.video.subtitleTrack = PMToStr(m.subtitleTracks[m.subtitleIdx])
+            end if
+        catch e
+            ' apenas rotulo visual se a legenda nao existir no stream
+        end try
+    end if
+    refreshControls()
+end sub
+
+sub findCurrentEpisodeIndex()
+    m.episodeIndex = 0
+    if not PMIsArray(m.episodes) or m.episodes.Count() = 0 then return
+    curId = mediaId()
+    for i = 0 to m.episodes.Count() - 1
+        ep = m.episodes[i]
+        if PMIsAA(ep) and PMToStr(PMGetAA(ep, "id", "")) = curId then
+            m.episodeIndex = i
+            exit for
+        end if
+    end for
+end sub
+
+sub openEpisodesPanel()
+    if not PMIsArray(m.episodes) or m.episodes.Count() = 0 then return
+    m.episodeOpen = true
+    m.episodesPanel.visible = true
+    renderEpisodesPanel()
+end sub
+
+sub closeEpisodesPanel()
+    m.episodeOpen = false
+    m.episodesPanel.visible = false
+end sub
+
+sub renderEpisodesPanel()
+    if not PMIsArray(m.episodes) or m.episodes.Count() = 0 then
+        m.episodesText.text = "Nenhum episódio disponível."
+        return
+    end if
+    total = m.episodes.Count()
+    startIdx = m.episodeIndex - 4
+    if startIdx < 0 then startIdx = 0
+    endIdx = startIdx + 8
+    if endIdx > total then endIdx = total
+    if endIdx - startIdx < 8 then
+        startIdx = endIdx - 8
+        if startIdx < 0 then startIdx = 0
+    end if
+    lines = []
+    for i = startIdx to endIdx - 1
+        ep = m.episodes[i]
+        if PMIsAA(ep) then
+            prefix = "   "
+            if i = m.episodeIndex then prefix = "▶  "
+            line = prefix + "T" + PMToStr(PMGetAA(ep, "season", "1")) + "E" + PMToStr(PMGetAA(ep, "episode_num", "1")) + " · " + PMToStr(PMGetAA(ep, "title", "Episódio"))
+            dur = PMToStr(PMGetAA(ep, "duration", ""))
+            if dur <> "" then line = line + " · " + dur
+            lines.Push(line)
+        end if
+    end for
+    m.episodesText.text = joinLines(lines, Chr(10))
+    m.episodesTitle.text = "Temporadas e episódios · " + (m.episodeIndex + 1).ToStr() + " de " + total.ToStr()
+end sub
+
+function joinLines(lines as Object, sep as String) as String
+    out = ""
+    if PMIsArray(lines) then
+        for each l in lines
+            if out <> "" then out = out + sep
+            out = out + PMToStr(l)
+        end for
+    end if
+    return out
+end function
+
+sub moveEpisode(dir as Integer)
+    if not PMIsArray(m.episodes) or m.episodes.Count() = 0 then return
+    m.episodeIndex = m.episodeIndex + dir
+    if m.episodeIndex < 0 then m.episodeIndex = 0
+    if m.episodeIndex >= m.episodes.Count() then m.episodeIndex = m.episodes.Count() - 1
+    renderEpisodesPanel()
+end sub
+
+sub selectEpisode()
+    if not PMIsArray(m.episodes) or m.episodeIndex < 0 or m.episodeIndex >= m.episodes.Count() then return
+    ep = m.episodes[m.episodeIndex]
+    if not PMIsAA(ep) then return
+    saveProgress(true, "episode_switch")
+    closeEpisodesPanel()
+    sid = PMToStr(PMGetAA(m.item, "series_id", PMGetAA(m.item, "id", "")))
+    stitle = PMToStr(PMGetAA(m.item, "series_title", m.title))
+    season = PMToStr(PMGetAA(ep, "season", "1"))
+    epnum = PMToStr(PMGetAA(ep, "episode_num", "1"))
+    eptitle = PMToStr(PMGetAA(ep, "title", "Episódio"))
+    sources = []
+    addSource(sources, PMGetAA(ep, "stream_url", ""))
+    backs = PMGetAA(ep, "backup_urls", invalid)
+    if PMIsArray(backs) then
+        for each b in backs
+            addSource(sources, b)
+        end for
+    end if
+    newItem = {
+        type: "episode",
+        id: PMToStr(PMGetAA(ep, "id", "")),
+        series_id: sid,
+        series_title: stitle,
+        season: season,
+        episode_num: epnum,
+        title: stitle + " · T" + season + "E" + epnum + " · " + eptitle,
+        quality: PMToStr(PMGetAA(m.item, "quality", "HD")),
+        category: "Série",
+        sources: sources,
+        rawUrl: PMToStr(PMGetAA(ep, "stream_url", "")),
+        startPos: 0,
+        duration: 0,
+        episodes: m.episodes
+    }
+    m.item = newItem
+    m.title = newItem.title
+    m.mediaType = "episode"
+    m.live = false
+    m.sources = sources
+    m.sourceIdx = 0
+    m.startPos = 0
+    m.durationHint = 0
+    m.resumeApplied = false
+    m.errorHandled = false
+    m.savedInitial = false
+    m.tickCount = 0
+    m.underruns = 0
+    m.finishedAt = 0
+    m.videoTitle.text = m.title
+    m.loadingLogo.visible = true
+    m.loadingText.visible = true
+    m.loadingText.text = "Carregando " + m.title + "..."
+    m.videoState.text = "Carregando..."
+    sendPlayTelemetry()
+    sendProgress(true, 0, 0, false)
+    playSource(0)
+    refreshControls()
+end sub
+
+sub addSource(list as Object, url as Dynamic)
+    u = PMToStr(url)
+    if u <> "" and not PMListHas(list, u) then list.Push(u)
 end sub
 
 sub handleFinished()
@@ -386,12 +669,12 @@ sub handleFinished()
 end sub
 
 sub failPlayback(msg as String)
-    m.videoState.text = "Erro: " + msg
-    m.loadingText.text = "Falha ao reproduzir: " + msg
+    m.videoState.text = "Não foi possível reproduzir"
+    m.loadingText.text = "Não foi possível reproduzir agora. Tente novamente em instantes."
     m.loadingText.visible = true
     m.loadingLogo.visible = true
-    sendTelemetry("playback_error", { media_title: m.title, media_id: mediaId(), media_type: m.mediaType, error_code: "PLAYBACK_FAILED", error_message: msg, player_state: "error" })
-    m.finishAfter = m.tickCount + 3
+    sendTelemetry("Erro de Reprodução", { media_title: m.title, media_id: mediaId(), media_type: m.mediaType, error_code: "PLAYBACK_FAILED", error_message: msg, player_state: "error" })
+    m.finishAfter = m.tickCount + 4
     m.failMessage = msg
 end sub
 
@@ -424,6 +707,7 @@ function progressKey() as String
 end function
 
 function mediaId() as String
+    if m.item = invalid then return ""
     return PMToStr(PMGetAA(m.item, "id", ""))
 end function
 
@@ -462,19 +746,27 @@ sub sendProgress(force as Boolean, curPos as Float, dur as Float, completed as B
     if tp = "episode" then streamType = "series"
     seriesId = 0
     if tp = "episode" then seriesId = PMInt(PMGetAA(m.item, "series_id", 0), 0)
+    streamId = streamIdValue(seriesId)
+    if tp = "vod" or tp = "live" then streamId = streamIdValue(PMGetAA(m.item, "id", ""))
+    curMs = Int(curPos * 1000)
+    durMs = Int(dur * 1000)
+    if tp = "live" then
+        curMs = 1
+        durMs = 0
+    end if
     body = {
         profile_id: m.profileId,
-        stream_id: streamIdValue(seriesId),
+        stream_id: streamId,
         series_id: seriesId,
         stream_type: streamType,
         season_num: PMInt(PMGetAA(m.item, "season", 0), 0),
         episode_num: PMInt(PMGetAA(m.item, "episode_num", 0), 0),
-        current_time: Int(curPos),
-        duration: Int(dur),
+        current_time: curMs,
+        duration: durMs,
         completed: completed,
         device: "Play Max Roku"
     }
-    url = PMBuildUrl(PMToStr(PMGetAA(m.cfg, "apiBase", "https://pmtv.top")), "/api/app/progress", { profile_id: m.profileId })
+    url = PMBuildUrl(PMToStr(PMGetAA(m.cfg, "apiBase", "https://painel.ricardtv.top/api/v2")), "/progress", { profile_id: m.profileId })
     headers = PMApiHeaders(m.cfg, m.device)
     m.saving = true
     PMApiPost(m.top, "onPlayerApiResponse", url, headers, FormatJson(body), { type: "progress" })
@@ -488,13 +780,13 @@ function streamIdValue(v as Dynamic) as Dynamic
 end function
 
 sub sendPlayTelemetry()
-    eventName = "play_channel"
+    eventName = "Reproduziu Canal"
     mt = "Canal"
     if m.mediaType = "vod" then
-        eventName = "play_movie"
+        eventName = "Reproduziu Filme"
         mt = "Filme"
     else if m.mediaType = "episode" or m.mediaType = "series" then
-        eventName = "play_series"
+        eventName = "Reproduziu Série"
         mt = "Série"
     end if
     props = {
@@ -527,10 +819,10 @@ sub sendQualityTelemetry(declaredKbps as Float, measuredKbps as Float, bufferPct
         playback_ms: Int(curPos * 1000),
         duration_ms: Int(dur * 1000),
         underruns: m.underruns,
-        bitrate_label: m.qNow.text,
+        bitrate_label: m.qNow.text + " " + m.tNow.text,
         category: PMToStr(PMGetAA(m.item, "category", ""))
     }
-    sendTelemetry("player_quality", props)
+    sendTelemetry("Qualidade de Streaming", props)
 end sub
 
 sub sendErrorTelemetry(code as Dynamic, msg as String)
@@ -543,7 +835,7 @@ sub sendErrorTelemetry(code as Dynamic, msg as String)
         error_code: PMToStr(code),
         error_message: msg
     }
-    sendTelemetry("playback_error", props)
+    sendTelemetry("Erro de Reprodução", props)
 end sub
 
 sub sendTelemetry(eventName as String, props as Object)
@@ -563,30 +855,52 @@ end sub
 
 function handleKey(key as String) as Boolean
     if m.closed then return false
+    if m.episodeOpen then
+        if key = "up" then
+            moveEpisode(-1)
+            return true
+        else if key = "down" then
+            moveEpisode(1)
+            return true
+        else if key = "ok" then
+            selectEpisode()
+            return true
+        else if key = "back" or key = "home" then
+            closeEpisodesPanel()
+            return true
+        end if
+        return true
+    end if
     if key = "back" or key = "home" then
         closePlayer(key)
         return true
     end if
-    if key = "ok" or key = "play" or key = "pause" then
-        if m.video.state = "playing" then
-            m.video.control = "pause"
-            saveProgress(true, "pause")
-        else if m.video.state = "paused" then
-            m.video.control = "play"
-        end if
+    if key = "ok" then
+        activateCurrent()
         return true
     end if
-    if key = "left" or key = "rewind" then
+    if key = "play" or key = "pause" then
+        togglePlay()
+        return true
+    end if
+    if key = "left" then
+        moveControl(-1)
+        return true
+    end if
+    if key = "right" then
+        moveControl(1)
+        return true
+    end if
+    if key = "rewind" then
         seekRelative(-10)
         return true
     end if
-    if key = "right" or key = "fastforward" then
+    if key = "fastforward" then
         seekRelative(10)
         return true
     end if
     if key = "up" or key = "down" or key = "info" then
         m.hudVisible = not m.hudVisible
-        m.hud.visible = m.hudVisible
         m.osd.visible = m.hudVisible
         return true
     end if

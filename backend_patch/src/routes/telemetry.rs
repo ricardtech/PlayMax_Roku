@@ -65,10 +65,18 @@ fn map_event_name(raw: Option<&str>) -> &'static str {
         Some("app_open")
         | Some("abertura do aplicativo")
         | Some("aplicativo iniciado")
-        | Some("abriu aplicativo") => "Abertura do Aplicativo",
-        Some("play_channel") | Some("reproduzir canal") => "Reproduzir Canal",
-        Some("play_movie") | Some("reproduzir filme") => "Reproduzir Filme",
-        Some("play_series") | Some("reproduzir série") | Some("reproduzir serie") => "Reproduzir Série",
+        | Some("abriu aplicativo") => "Abriu Aplicativo",
+        Some("play_channel") | Some("reproduzir canal") | Some("reproduziu canal") => {
+            "Reproduziu Canal"
+        }
+        Some("play_movie") | Some("reproduzir filme") | Some("reproduziu filme") => {
+            "Reproduziu Filme"
+        }
+        Some("play_series")
+        | Some("reproduzir série")
+        | Some("reproduzir serie")
+        | Some("reproduziu série")
+        | Some("reproduziu serie") => "Reproduziu Série",
         Some("speedtest_completed") | Some("teste de velocidade") => "Teste de Velocidade",
         Some("login_error") | Some("erro de login") => "Erro de Login",
         Some("device_blocked") | Some("acesso bloqueado pelo gestor de clientes") => {
@@ -77,15 +85,22 @@ fn map_event_name(raw: Option<&str>) -> &'static str {
         Some("device_expired") | Some("assinatura expirada no gestor de clientes") => {
             "Assinatura Expirada no Gestor de Clientes"
         }
+        Some("cdn_proxy_blocked") | Some("acesso bloqueado pelo cdn proxy") => {
+            "Acesso Bloqueado pelo CDN Proxy"
+        }
         Some("playback_error") | Some("erro de reprodução") | Some("erro de reproducao") => {
             "Erro de Reprodução"
         }
         Some("buffer_stall") | Some("instabilidade no canal") => "Instabilidade no Canal",
-        Some("player_quality") | Some("qualidade de streaming") => "Qualidade de Streaming",
+        Some("player_quality")
+        | Some("qualidade de streaming")
+        | Some("qualidade do streaming") => "Qualidade de Streaming",
         Some("profile_select") | Some("seleção de perfil") | Some("selecao de perfil") => {
             "Seleção de Perfil"
         }
-        Some("traffic") | Some("tráfego") | Some("trafego") => "Tráfego de Dados",
+        Some("traffic") | Some("tráfego") | Some("trafego") | Some("tráfego de dados") => {
+            "Tráfego de Dados"
+        }
         _ => "Abriu Aplicativo",
     }
 }
@@ -302,6 +317,8 @@ pub async fn report_error(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     let detected = device_detector::detect_device(None, ua);
+    let is_roku = detected.os_family.eq_ignore_ascii_case("RokuOS")
+        || ua.to_ascii_lowercase().contains("roku");
     let device_id = payload
         .device_id
         .clone()
@@ -320,8 +337,9 @@ pub async fn report_error(
         "Tipo de Aparelho": detected.device_type,
         "Dispositivo": format!("{} {}", detected.brand, detected.os_family),
         "Modelo": model,
-        "Navegador": detected.browser_engine,
-        "Pacote": "top.ricardtv.msx",
+        "Navegador": if is_roku { "BrightScript/SceneGraph".to_string() } else { detected.browser_engine.clone() },
+        "Aplicativo": if is_roku { "PlayMax Roku" } else { "PlayMax TVMSX" },
+        "Pacote": if is_roku { "top.ricardtv.roku" } else { "top.ricardtv.msx" },
         "Mídia": payload.channel_or_title,
         "URL": payload.stream_url,
         "IP": client_ip,

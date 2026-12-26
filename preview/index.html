@@ -3,49 +3,36 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Play Max Roku — Preview v7 (Teste Navegável)</title>
+<title>Play Max Roku</title>
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
 <div class="shell">
   <div class="tv-wrap">
-    <div class="tv-top">
-      <div class="brand">
-        <div class="dot">M</div>
-        <div>Play Max Roku <small>Preview navegável do canal · SceneGraph / BrightScript · Roku OS 9.4+</small></div>
-      </div>
-      <div class="tv-tag">Dados demo · <b>MAC fixo simulado</b> · <span id="topDeviceId">—</span></div>
-    </div>
-
     <div class="tv" id="tv">
       <div class="tv-inner" id="appRoot">
-        <!-- SIDEBAR -->
+        <!-- MENU LATERAL -->
         <aside class="sidebar" id="sidebar">
           <div class="side-logo">
             <img src="assets/logo.png" alt="Play Max" onerror="this.style.display='none'" />
             <div>
               <div class="nm">PLAY <span>MAX</span></div>
-              <div class="sub">Roku Edition</div>
             </div>
           </div>
           <nav class="nav" id="nav"></nav>
           <div class="side-foot">
-            <div>v1.0.0 · build 0</div>
+            <div id="sideVer">v1.1.0</div>
             <div>MAC: <b id="sideMac">—</b></div>
-            <div>Backend: <b>pmtv.top</b></div>
           </div>
         </aside>
 
-        <!-- MAIN -->
+        <!-- CONTEÚDO -->
         <section class="main">
           <header class="topbar">
             <div class="left">
-              <span class="pill gold" id="pillPlano">PLAY MAX</span>
-              <span id="topUser">Convidado</span>
-              <span class="pill ok" id="pillRede">Wi-Fi · Online</span>
+              <span class="top-title" id="topTitle">Início</span>
             </div>
             <div class="right">
-              <span id="topApi">https://pmtv.top</span>
               <span class="clock" id="clock">--:--</span>
             </div>
           </header>
@@ -53,69 +40,55 @@
         </section>
       </div>
 
-      <!-- ACTIVATION OVERLAY -->
+      <!-- PRIMEIRO ACESSO / LIBERAÇÃO DO MAC -->
       <div class="activation" id="activation" style="display:none"></div>
 
-      <!-- PLAYER OVERLAY -->
+      <!-- PLAYER -->
       <div class="player" id="player">
         <div class="stage">
           <img src="assets/logo.png" alt="Play Max" onerror="this.style.display='none'" />
           <div class="ptitle" id="pTitle">—</div>
           <div class="pstate" id="pState">Conectando…</div>
+          <div class="subtitle-line" id="pSubtitle"></div>
         </div>
         <div class="live-badge" id="pLive"><i></i> AO VIVO</div>
-        <div class="top-osd">
+        <div class="player-top">
           <div>
             <div class="t" id="pOsdTitle">—</div>
             <div class="s" id="pOsdSub">—</div>
           </div>
-          <div class="pill gold" id="pQualityPill">AUTO</div>
         </div>
-        <div class="hud">
-          <div class="hud-box">
-            <h4>Qualidade do stream <b id="qNow">0.0 Mbps</b></h4>
-            <canvas id="chartQuality" width="420" height="128"></canvas>
+        <div class="mini-hud" id="miniHud">
+          <span class="q" id="pQuality">HD</span>
+          <span class="tr" id="pTraffic">0.0 Mbps</span>
+        </div>
+        <div class="player-bottom">
+          <div class="seek-row">
+            <span id="pTime">00:00 / 00:00</span>
+            <div class="bar"><i id="pProgress"></i></div>
           </div>
-          <div class="hud-box">
-            <h4>Tráfego em tempo real <b id="tNow">0.0 Mbps</b></h4>
-            <canvas id="chartTraffic" width="420" height="128"></canvas>
-          </div>
-          <div class="hud-box">
-            <h4>Diagnóstico <b id="pConn">CDN</b></h4>
-            <div class="hud-stats">
-              <div>Bitrate<b id="sBitrate">—</b></div>
-              <div>Buffer<b id="sBuffer">—</b></div>
-              <div>Underruns<b id="sUnder">—</b></div>
-              <div>Resolução<b id="sRes">1920×1080</b></div>
-              <div>Codec<b id="sCodec">H.264 / AAC</b></div>
-              <div>Latência<b id="sLatency">—</b></div>
-            </div>
+          <div class="player-controls">
+            <button class="pbtn primary focusable" data-player-action="play" data-key="p-play" id="pPlayBtn">⏸ Pausar</button>
+            <button class="pbtn focusable" data-player-action="rew" data-key="p-rew">⏪ 10s</button>
+            <button class="pbtn focusable" data-player-action="ff" data-key="p-ff">⏩ 10s</button>
+            <button class="pbtn focusable" data-player-action="episodes" data-key="p-episodes" id="pEpisodesBtn">Temporadas/Episódios</button>
+            <button class="pbtn focusable" data-player-action="audio" data-key="p-audio" id="pAudioBtn">Áudio: Português</button>
+            <button class="pbtn focusable" data-player-action="subtitle" data-key="p-subtitle" id="pSubtitleBtn">Legenda: Desligada</button>
+            <button class="pbtn back focusable" data-player-action="back" data-key="p-back">↩ Voltar</button>
           </div>
         </div>
-        <div class="controls">
-          <span class="pill gold" id="pMode">HLS</span>
-          <span id="pTime">00:00 / 00:00</span>
-          <div class="bar"><i id="pProgress"></i></div>
-          <span id="pStateChip">Reproduzindo</span>
-          <span class="hint">OK pausa · ←/→ seek · Back sai</span>
-        </div>
+        <div class="player-drawer" id="playerDrawer"></div>
       </div>
 
       <div class="modal" id="modal"></div>
       <div class="toast" id="toast"></div>
-      <div class="event-ticker" id="ticker"><b>TELEMETRIA</b><span id="tickerMsg">Aguardando eventos…</span></div>
-    </div>
-
-    <div style="width:min(100%,1280px);margin-top:8px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#888;font-size:11px">
-      <span>Use o <b style="color:#e5a00d">controle remoto</b> ao lado, o mouse ou as setas do teclado (← ↑ → ↓ · Enter · Backspace · Espaço).</span>
-      <span>Streams reais: <b style="color:#aaa">https://pmtv.top/proxy/stream?url=…</b> · Ativação: <b style="color:#aaa">painel.ricardtv.top/api/v2/auth</b></span>
     </div>
   </div>
 
-  <!-- REMOTE CONTROL -->
+  <!-- CONTROLE REMOTO -->
   <div class="remote-wrap">
     <div class="remote">
-      <div class="r-head"><span>ROKU REMOTE</span><button class="r-power" title="Ligar/Desligar" onclick="Remote.power()">⏻</button></div>
+      <div class="r-head"><span>CONTROLE ROKU</span><button class="r-power" title="Ligar/Desligar" onclick="Remote.power()">⏻</button></div>
       <div class="r-pad">
         <button class="r-btn r-up" data-remote="up" title="Cima">▲</button>
         <button class="r-btn r-down" data-remote="down" title="Baixo">▼</button>
@@ -134,10 +107,34 @@
       <div class="r-foot">
         <div><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> navegar · <kbd>Enter</kbd> OK</div>
         <div><kbd>Backspace</kbd> voltar · <kbd>Space</kbd> pausar</div>
-        <div style="margin-top:6px;color:#666">Simulação fiel do canal nativo<br>BrightScript + SceneGraph</div>
       </div>
     </div>
   </div>
+</div>
+
+<!-- SIMULADOR DE TESTE (fora da tela da TV, não faz parte do app) -->
+<button class="sim-toggle" id="simToggle" type="button">Testar MAC</button>
+<div class="sim-panel" id="simPanel" aria-hidden="true">
+  <div class="sim-head">
+    <b>Simulador de teste</b>
+    <button type="button" id="simClose" title="Fechar">✕</button>
+  </div>
+  <label for="simMac">MAC do aparelho</label>
+  <input id="simMac" type="text" maxlength="17" placeholder="00:00:00:00:00:00" autocomplete="off" spellcheck="false" />
+  <div class="sim-actions">
+    <button type="button" class="btn primary" id="simApply">Aplicar MAC</button>
+    <button type="button" class="btn" id="simCheck">Consultar liberação</button>
+  </div>
+  <div class="sim-actions">
+    <button type="button" class="btn" id="simApprove">Simular liberado</button>
+    <button type="button" class="btn" id="simBlocked">Simular bloqueado</button>
+    <button type="button" class="btn" id="simExpired">Simular expirado</button>
+  </div>
+  <div class="sim-actions">
+    <button type="button" class="btn ghost" id="simClear">Limpar dados locais</button>
+    <button type="button" class="btn ghost" id="simFirst">Voltar ao primeiro acesso</button>
+  </div>
+  <div class="sim-status" id="simStatus">Informe o MAC e aplique para testar o primeiro acesso.</div>
 </div>
 
 <script src="data.js"></script>

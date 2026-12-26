@@ -4,6 +4,88 @@ Todas as mudanças notáveis deste projeto são documentadas aqui.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [1.1.0] - 25/12/2026
+
+### Adicionado
+- **DoH / DNS Anti-Bloqueio no backend** (`backend_patch/src/services/doh.rs` + rota
+  `GET /api/dns/resolve`): perfis `0` Cloudflare DoH (padrão), `1` Google DoH,
+  `2` OpenDNS DoH (wireformat `application/dns-message`), `3` provedor/sistema; consulta
+  `AAAA` com prioridade IPv6 e fallback `A`, cache em memória (TTL 10 min), failover entre
+  provedores e fallback para o resolvedor do sistema; `reqwest::dns::Resolve` customizado
+  aplicado ao cliente HTTP do backend (`DOH_PROFILE`, padrão `0`).
+- **Controles reais no player nativo** (`PlayerView`): barra inferior com Pausar/Iniciar
+  como primeiro botão, `⏪ 10s`, `⏩ 10s`, `Temporadas/Episódios` (drawer com lista de
+  episódios), `Áudio`, `Legenda` e `↩ Voltar` por último; HUD superior compacto exibindo
+  apenas qualidade (`FHD`/`HD`/`SD`) e tráfego (`Mbps`); atalhos `play/pause`,
+  `rewind/fastforward`, `left/right` para navegar controles, `up/down/info` alternam OSD.
+- **Simulação fiel de MAC real no preview**: campo para testar MAC liberado no Painel v2,
+  consulta `GET /api/v2/version` (`app_id=playmax`) e `POST /api/v2/auth` com payload Roku
+  completo (`device_type="Smart TV"`, `os_family="RokuOS"`, `device_model`, `device_brand`,
+  `platform="Roku"`, `package_name="top.ricardtv.roku"`), validação de resposta HTML/WAF e
+  exibição de usuário, validade, favoritos, histórico, retomada e IPTV.
+- **Tela de ativação limpa**: exibe somente MAC e orientação para contato com o suporte
+  via WhatsApp enviando foto do MAC; sem número de WhatsApp, QR Code, link ou código.
+- **Tema e identidade visual**: logos transparentes (sem caixa/moldura) em Home, Ativação e
+  Sidebar; sidebar do cliente final exibe apenas versão do app e MAC; Home compacta com
+  saudação/usuário real da credencial (sem prefixo `@`), status/validade em `DD/MM/AAAA` e
+  atalhos de navegação (sem rails/cards não solicitados).
+- **Configurações do cliente**: Conta (usuário, status, validade), Preferências
+  (agrupamento, qualidade preferida, troca automática), Aplicativo (versão, MAC) e limpeza
+  de dados locais; sem diagnóstico técnico, endpoints, UA, IP ou gateway.
+- **Data brasileira** `PMFormatDateBR(v)` (`yyyy-mm-dd` → `dd/mm/aaaa`) em todo o canal.
+- **Telemetria PT-BR**: eventos com primeira letra maiúscula (`Abriu Aplicativo`,
+  `Reproduziu Canal`, `Reproduziu Filme`, `Reproduziu Série`, `Qualidade de Streaming`,
+  `Instabilidade no Canal`, `Erro de Reprodução`, `Acesso Bloqueado pelo Gestor de
+  Clientes`, `Assinatura Expirada no Gestor de Clientes`, `Acesso Bloqueado pelo CDN
+  Proxy`), com diagnóstico de bloqueio CDN/Cloudflare em PT-BR (`PMTrackCdnBlock`) e pacote
+  Roku em `report_error`.
+- **Preview 1.1.0** publicado em GitHub Pages com controles/painel revisados.
+
+### Alterado
+- **Autenticação e dados direto no Painel Unificado v2**: `apiBase` padrão passa a ser
+  `https://painel.ricardtv.top/api/v2` (com override `api_base`), bootstrap de versão
+  (`GET /version?app_id=playmax`), autenticação (`POST /auth`), favoritos
+  (`GET/POST /favorites`) e progresso (`GET/POST /progress`) com envelope `data`;
+  catálogos, EPG, series-info, proxy de mídia e telemetria continuam no `backendBase`
+  (`https://pmtv.top`, override `backend_base`).
+- **Player**: fontes via `backendBase` (`/proxy/stream`), progresso remoto em
+  `apiBase + /progress`; gráficos grandes/HUD técnico removidos do leque visual do cliente.
+- **Home** reescrita sem contadores técnicos, “Continuar filme”, MAC ou diagnóstico.
+- **Favoritos/Histórico/Detalhes** sem menções a `/api/app/*`, Painel Unificado, DNS,
+  proxy, variantes/backups ou HLS forçado.
+- **Backend patch** ampliado para 11 arquivos (`config.rs`, `state.rs`, `main.rs`,
+  `services/mod.rs`, `routes/mod.rs`, `doh.rs`, `dns_resolve.rs` e os anteriores) com
+  `map_event_name` usando os nomes PT-BR capitalizados e pacote Roku em `report_error`.
+- **Documentação** (`DOCUMENTACAO_COMPLETA.md`, `README.md`, `backend_patch/README.md`)
+  atualizada com versão 1.1.0, DoH, novos contratos v2 e métricas.
+
+### Corrigido
+- Causa raiz dos vazamentos técnicos no app/preview: renderizadores antigos ainda exibiam
+  endpoints, Aptabase, Painel, proxy, HLS, UA e diagnóstico em Configurações/Home/Detalhes;
+  todos os textos foram reescritos para linguagem de cliente final.
+- Ordem dos controles do player: Pausar/Iniciar em primeiro e Voltar por último (antes o
+  botão Voltar ficava no topo).
+- Fundo escuro indevido atrás dos logos em Home/Ativação/Sidebar causado por CSS
+  (`background`, `border`, `padding`, `border-radius`).
+- Validade ISO (`2027-01-31`) exibida crua; agora formatada como `31/01/2027`.
+- Usuário exibido como `@alaxricard`/placeholder; agora usa o usuário da credencial do
+  Painel v2 atrelada ao MAC, sem `@`.
+- Requisições nativas de favoritos/progresso apontavam para `/api/app/*`; agora usam os
+  contratos v2 reais (`/favorites`, `/progress`).
+
+### Segurança
+- `checkPanelAuth`/`applyPanelAuth` do preview detectam respostas HTML (WAF/Cloudflare),
+  higienizam mensagens e não exibem HTML nem segredos na UI.
+- Nenhum token/credencial é embutido no canal; tokens seguem apenas em configuração local
+  protegida. Diagnóstico de bloqueio CDN envia motivo em PT-BR ao Aptabase sem exibir nada
+  ao cliente.
+- `git apply --check` validado para o patch de backend; `PlayMax_TVMSX` original intacto.
+
+### 📊 Métricas de Código
+- **Total**: **5620 linhas** de código em **20 arquivos-fonte** (`3487` `.brs` · `144` `.xml` · `1556` `.js` · `257` `.css` · `144` `.html` · `24` `.sh` · `8` `.json`).
+
+[1.1.0]: https://github.com/ricardtech/PlayMax_Roku/releases/tag/v1.1.0
+
 ## [1.0.0] - 25/12/2026
 
 ### Adicionado

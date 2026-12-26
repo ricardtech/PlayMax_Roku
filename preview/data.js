@@ -1,12 +1,10 @@
 /* Play Max Roku — dados demo com os mesmos contratos do backend PlayMax_TVMSX */
 window.PM_CONFIG = {
   appName: "Play Max",
-  version: "1.0.0",
-  build: 0,
-  apiBase: "https://pmtv.top",
+  version: "1.1.0",
+  build: 1,
+  apiBase: "https://painel.ricardtv.top/api/v2",
   painelUrl: "https://painel.ricardtv.top",
-  aptabaseEndpoint: "https://telemetry.ricardtech.top",
-  aptabaseApp: "PlayMax_v7",
   packageName: "top.ricardtv.roku",
   proxyPath: "/proxy/stream",
   userAgent: "Roku/DVP-11.0 (11.0.0.1234)",
@@ -15,8 +13,8 @@ window.PM_CONFIG = {
 };
 
 window.PM_DATA = {
-  account: { authenticated: true, username: "alaxricard", status: "Ativo", expires_at: "2027-01-31" },
-  activation: { status: "Aguardando Liberação", is_pending: true, device_key: "508477", support_whatsapp: "558197061943", renewal_link: "https://painel.ricardtv.top" },
+  account: { authenticated: true, username: "Cliente Play Max", status: "Ativo", expires_at: "2027-01-31" },
+  activation: { status: "Aguardando Liberação", is_pending: true },
   live_categories: [
     { id: "abertos", name: "Canais Abertos" },
     { id: "esportes", name: "Esportes" },

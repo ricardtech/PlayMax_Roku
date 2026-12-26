@@ -43,7 +43,53 @@ function PMApiPost(owner as Object, callback as String, url as String, headers a
     })
 end function
 
-' Telemetria obrigatoria: envia evento + snapshot do aparelho para /api/telemetry/device (Aptabase via backend).
+' Nome do evento sempre em portugues, primeira letra maiuscula (evita vazamento de nomes tecnicos).
+function PMTelemetryEventName(name as String) as String
+    n = PMToStr(name).Trim()
+    low = LCase(n)
+    if low = "app_open" or low = "abertura do aplicativo" or low = "abriu aplicativo" then return "Abriu Aplicativo"
+    if low = "play_channel" or low = "reproduzir canal" then return "Reproduziu Canal"
+    if low = "play_movie" or low = "reproduzir filme" then return "Reproduziu Filme"
+    if low = "play_series" or low = "reproduzir serie" or low = "reproduzir série" then return "Reproduziu Série"
+    if low = "player_quality" or low = "qualidade do streaming" then return "Qualidade de Streaming"
+    if low = "buffer_stall" or low = "instabilidade no canal" then return "Instabilidade no Canal"
+    if low = "playback_error" or low = "erro de reproducao" or low = "erro de reprodução" then return "Erro de Reprodução"
+    if low = "device_blocked" or low = "acesso bloqueado pelo gestor de clientes" then return "Acesso Bloqueado pelo Gestor de Clientes"
+    if low = "device_expired" or low = "assinatura expirada no gestor de clientes" then return "Assinatura Expirada no Gestor de Clientes"
+    if low = "cdn_proxy_blocked" or low = "acesso bloqueado pelo cdn proxy" then return "Acesso Bloqueado pelo CDN Proxy"
+    if low = "speedtest_completed" or low = "teste de velocidade" then return "Teste de Velocidade"
+    if low = "profile_select" or low = "selecao de perfil" or low = "seleção de perfil" then return "Seleção de Perfil"
+    if low = "login_error" or low = "erro de login" then return "Erro de Login"
+    if low = "traffic" or low = "trafego de dados" or low = "tráfego de dados" then return "Tráfego de Dados"
+    if n = "" then return "Abriu Aplicativo"
+    return UCase(Left(n, 1)) + Mid(n, 2)
+end function
+
+' Diagnostico PT-BR de bloqueio pelo CDN Proxy / Cloudflare (mesmo padrao do app PlayMax_v7).
+function PMTrackCdnBlock(owner as Object, callback as String, cfg as Object, device as Object, profileId as String, code as String, mediaTitle as String, mediaType as String) as Object
+    c = PMToStr(code)
+    reason = "Bloqueado pelo CDN Proxy (403)"
+    if c = "401" then
+        reason = "Assinatura Expirada no Gestor de Clientes"
+    else if c = "404" then
+        reason = "Usuário Não Encontrado no Gestor de Clientes"
+    else if c = "423" or c = "451" then
+        reason = "Cliente Bloqueado/Inativo no Gestor de Clientes"
+    else if c = "408" or c = "504" then
+        reason = "Timeout no CDN Proxy"
+    end if
+    props = {
+        media_title: mediaTitle,
+        media_type: mediaType,
+        player_state: "blocked",
+        error_code: c,
+        error_message: reason,
+        cdn_reason: reason
+    }
+    return PMSendTelemetry(owner, callback, cfg, device, invalid, profileId, "Acesso Bloqueado pelo CDN Proxy", props)
+end function
+
+' Telemetria obrigatoria: envia evento + snapshot do aparelho para o backend (/api/telemetry/device).
 function PMTelemetryProps(device as Object, cfg as Object, eventName as String, eventProps as Object, profileId as String) as Object
     props = {}
     if PMIsAA(eventProps) then
@@ -57,7 +103,7 @@ function PMTelemetryProps(device as Object, cfg as Object, eventName as String, 
         user_agent: device.userAgent,
         app_version: cfg.version,
         app_id: "playmax-roku",
-        event: eventName,
+        event: PMTelemetryEventName(eventName),
         username: profileId,
         device_model: device.model,
         device_brand: "Roku",
@@ -102,6 +148,6 @@ end function
 function PMSendTelemetry(owner as Object, callback as String, cfg as Object, device as Object, identity as Object, profileId as String, eventName as String, eventProps as Object) as Object
     headers = PMApiHeaders(cfg, device)
     body = FormatJson(PMTelemetryProps(device, cfg, eventName, eventProps, profileId))
-    url = PMBuildUrl(cfg.apiBase, "/api/telemetry/device", invalid)
+    url = PMBuildUrl(PMToStr(PMGetAA(cfg, "backendBase", PMGetAA(cfg, "apiBase", ""))), "/api/telemetry/device", invalid)
     return PMApiPost(owner, callback, url, headers, body, { type: "telemetry", event: eventName })
 end function

@@ -101,6 +101,19 @@ function PMNowLabel() as String
     return PMTwo(dt.GetHour()) + ":" + PMTwo(dt.GetMinute())
 end function
 
+' Datas sempre no padrao brasileiro DD/MM/AAAA (aceita ISO yyyy-mm-dd ou ja formatada)
+function PMFormatDateBR(v as Dynamic) as String
+    s = PMToStr(v).Trim()
+    if s = "" or s = "--" or s = "Não informado" then return s
+    if Len(s) >= 10 and Mid(s, 5, 1) = "-" and Mid(s, 8, 1) = "-" then
+        y = Left(s, 4)
+        m = Mid(s, 6, 2)
+        d = Mid(s, 9, 2)
+        return d + "/" + m + "/" + y
+    end if
+    return s
+end function
+
 function PMFormatTime(sec as Float) as String
     s = Int(sec)
     if s < 0 then s = 0

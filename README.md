@@ -1,6 +1,6 @@
 # Play Max Roku
 
-[![Versão](https://img.shields.io/badge/versão-1.0.0-e5a00d)](VERSION)
+[![Versão](https://img.shields.io/badge/versão-1.1.0-e5a00d)](VERSION)
 [![Roku OS](https://img.shields.io/badge/Roku%20OS-9.4%2B-000000)](manifest)
 [![Canal](https://img.shields.io/badge/distribuição-Channel%20Store%20Público-e5a00d)](#publicação-na-roku-channel-store)
 [![Preview](https://img.shields.io/badge/preview-testar%20no%20navegador-4db8ff)](https://ricardtech.github.io/PlayMax_Roku/preview/)
@@ -8,12 +8,13 @@
 
 Canal nativo **Roku (BrightScript + SceneGraph)** do **Play Max**, com paridade completa de
 telas em relação ao PlayMax_v7/TVMSX, tema visual preto/dourado, player HLS/MP4 com
-gráficos em tempo real, ativação pelo Painel Unificado, MAC fixo, favoritos/histórico por
-usuário + DNS e telemetria Aptabase via backend.
+controles reais e HUD compacto (qualidade + tráfego), ativação limpa pelo Painel v2,
+MAC fixo, favoritos/histórico por usuário e telemetria PT-BR via backend.
 
 - **Preview navegável (sem Roku):** https://ricardtech.github.io/PlayMax_Roku/preview/
-- **Versão:** `1.0.0` (Roku OS 9.4+, UI 1280×720 `ui_resolutions=hd`, HD/FHD)
-- **Backend:** `https://pmtv.top` (padrão, configurável em `roRegistrySection`) — sem domínio próprio obrigatório
+- **Versão:** `1.1.0` (Roku OS 9.4+, UI 1280×720 `ui_resolutions=hd`, HD/FHD)
+- **Painel v2 (auth/favoritos/progresso/versão):** `https://painel.ricardtv.top/api/v2` (override `api_base`)
+- **Backend (catálogos/EPG/proxy/telemetria):** `https://pmtv.top` (override `backend_base`) — sem domínio próprio obrigatório
 - **Nome na loja:** **Play Max**
 - **Logos oficiais:** `PlayMax_SmartTV_v6/logos_proposta/horizontal`
 - **Métricas do projeto:** https://github.com/alaxricardsilva/ricardtech-metrics
@@ -36,48 +37,66 @@ reinstalar o canal; só muda em *factory reset* ou troca de aparelho.
 movido para o topo e pré-focado; pressionando **OK** ele abre imediatamente (um clique).
 O filtro **Assistidos** mantém os 20 últimos canais.
 
-### 3. Há gráfico de qualidade (canal, filme, série) e de tráfego em tempo real?
+### 3. Há indicador de qualidade e tráfego no player (canal, filme, série)?
 **Sim.** O `PlayerView` lê `streamInfo.measuredBitrate`, `streamInfo.streamBitrate`,
-`bufferingStatus`, `videoFormat` e `position/duration` do nó nativo `Video`, desenha dois
-gráficos de barras com nós `Rectangle` (qualidade declarada e tráfego medido, 24 amostras,
-atualização de 1 s) e envia `player_quality` a cada 15 s. TV ao vivo, filmes e episódios
-usam o mesmo player/HUD. Em Roku OS 9.4 os campos ausentes têm fallback defensivo.
+`bufferingStatus`, `position/duration` do nó nativo `Video` e exibe um **HUD compacto**
+no canto superior com apenas a qualidade (`FHD`/`HD`/`SD`) e o tráfego em tempo real
+(`9.9 Mbps`), atualizado a cada 1 s. Os gráficos grandes antigos foram removidos da
+experiência do cliente; as métricas continuam indo para a telemetria
+(`Qualidade de Streaming`, a cada 15 s). TV ao vivo, filmes e episódios usam o mesmo
+player, com barra inferior de controles: Pausar/Iniciar (primeiro), ⏪ 10s, ⏩ 10s,
+Temporadas/Episódios, Áudio, Legenda e Voltar (último).
 
-### 4. Precisa de domínio próprio? Pode apontar para `painel.ricardtv.top` / `pmtv.top`?
-**Não precisa de domínio próprio.** O padrão é `https://pmtv.top` (API pública do
-PlayMax_TVMSX). O canal lê `api_base` do `roRegistrySection` para sobrescrever; o
-`painel_url` exibido na ativação vem do bootstrap (ex.: `https://painel.ricardtv.top`).
-Para trocar sem recompilar, grave `api_base` no registry ou ajuste `source/config.brs`.
+### 4. Precisa de domínio próprio? Quais são as URLs padrão?
+**Não precisa de domínio próprio.** O padrão é:
+- **Painel v2** (`apiBase`): `https://painel.ricardtv.top/api/v2` — versão do app
+  (`GET /version?app_id=playmax`), autenticação (`POST /auth`), favoritos
+  (`GET/POST /favorites`) e progresso (`GET/POST /progress`).
+- **Backend** (`backendBase`): `https://pmtv.top` — catálogos, EPG, series-info,
+  telemetria (`/api/telemetry/device`) e proxy de mídia (`/proxy/stream`).
 
-### 5. Favoritos e histórico funcionam por usuário + DNS?
-**Sim.** Favoritos usam `POST /api/app/favorites?profile_id=<username>` com
+Os dois podem ser sobrescritos sem recompilar gravando `api_base` e `backend_base` no
+`roRegistrySection("PlayMaxRoku")` (ou ajustando `source/config.brs`).
+
+### 5. Favoritos e histórico funcionam por usuário?
+**Sim.** Favoritos usam `POST /favorites?profile_id=<username>` no Painel v2 com
 `{profile_id, stream_id, stream_type: "live"|"movie"|"series", is_favorite}` e
-`GET /api/app/favorites?profile_id=...`; o histórico/progresso usa
-`POST /api/app/progress?profile_id=...` (1 s após abrir, a cada 15 s, ao pausar, ao buscar
-e ao sair) e `GET` ao abrir. O backend encaminha ao Painel Unificado (`/api/v2/favorites`
-e `/api/v2/progress`) usando o usuário/DNS autenticado do aparelho. Pressione `*` no
-controle para favoritar/desfavoritar.
+`GET /favorites?profile_id=...` (envelope `data.all_ids/items/live/movie/series`); o
+histórico/progresso usa `POST /progress?profile_id=...` (1 s após abrir, a cada 15 s, ao
+pausar, ao buscar e ao sair) e `GET /progress?profile_id=...` (envelope `data`). O
+progresso também é persistido localmente em `roRegistrySection.progress` como resiliência
+offline. Pressione `*` no controle para favoritar/desfavoritar.
 
-### 6. Ao abrir, mostra o MAC e o envia automaticamente ao Painel Unificado?
+### 6. Ao abrir, mostra o MAC e o envia automaticamente ao Painel v2?
 **Sim.** O MAC aparece na sidebar (`MAC: ...`), na tela de ativação e em Configurações.
-Ele vai em `device_id` no bootstrap, catálogos, EPG, favoritos, progresso, proxy de
-stream e também no corpo da telemetria (`X-Device-Id` + `device_id`). O bootstrap já
-dispara o auto-registro no Painel.
+Na primeira abertura o app consulta `GET /version?app_id=playmax` e envia
+`POST /auth` com payload Roku (`device_type="Smart TV"`, `os_family="RokuOS"`,
+`device_brand="Roku"`, `platform="Roku"`, `package_name="top.ricardtv.roku"`, MAC como
+`device_code`/`device_id`). O MAC também vai em `device_id` no bootstrap, catálogos, EPG,
+favoritos, progresso, proxy e telemetria (`X-Device-Id`). Se o aparelho estiver pendente,
+a tela limpa exibe o MAC e orienta o cliente a enviar uma foto do MAC ao suporte pelo
+WhatsApp (sem número, QR ou código visíveis).
 
 ### 7. Aptabase configurado para detectar o Roku e enviar bloqueio/expirado?
 **Sim.** `source/api.brs` monta o payload com `device_model`, `device_brand=Roku`,
 `os_name=RokuOS`, `os_version`, `device_type=Smart TV`, locale, país, conexão, SSID, IP,
-UA `Roku/DVP-...`, versão, mídia, bitrate, buffer, erros e `extra`. Eventos:
-`app_open`, `play_channel`, `play_movie`, `play_series`, `player_quality`,
-`buffer_stall`, `playback_error`, `speedtest_completed`, `device_blocked` e
-`device_expired`. O `backend_patch` amplia `telemetry.rs` para mapear esses eventos e
-rotulá-los como `PlayMax Roku` / `top.ricardtv.roku`, enviando ao Aptabase.
+UA `Roku/DVP-...`, versão, mídia, bitrate, buffer, erros e `extra`. Eventos em PT-BR com
+primeira letra maiúscula: `Abriu Aplicativo`, `Reproduziu Canal`, `Reproduziu Filme`,
+`Reproduziu Série`, `Qualidade de Streaming`, `Instabilidade no Canal`,
+`Erro de Reprodução`, `Acesso Bloqueado pelo Gestor de Clientes`,
+`Assinatura Expirada no Gestor de Clientes` e `Acesso Bloqueado pelo CDN Proxy` (motivo
+detalhado em PT-BR via `PMTrackCdnBlock` para 401/404/423/451/408/504). O
+`backend_patch` amplia `telemetry.rs` para mapear esses eventos, rotular `PlayMax Roku` /
+`top.ricardtv.roku` (inclusive em `report_error`) e enviar ao Aptabase.
 **Depende de aplicar o patch e republicar o backend** para o enriquecimento completo.
 
 ### 8. Funciona só em HLS?
-TV ao vivo é forçada para HLS (`.m3u8`) no player e passada pelo `/proxy/stream`; VOD
-usa HLS quando a URL é `.m3u8` e aceita MP4 quando disponível, com failover para backups.
-Todos os streams passam pelo proxy HTTPS do backend (evita mixed content e CORS).
+TV ao vivo é forçada para HLS (`.m3u8`) no player e passada pelo `/proxy/stream` do
+`backendBase`; VOD usa HLS quando a URL é `.m3u8` e aceita MP4 quando disponível, com
+failover para backups. Todos os streams passam pelo proxy HTTPS do backend, que agora
+resolve os hosts via **DoH** (`backend_patch/src/services/doh.rs`): perfis `0` Cloudflare
+(padrão), `1` Google, `2` OpenDNS e `3` provedor/sistema, com prioridade IPv6 (`AAAA`),
+fallback `A`, cache e failover. Requisições diretas ao Painel v2 usam HTTPS.
 
 ### 9. O Cloudflare está bloqueando o Roku no anti-bot?
 **Auditoria realizada com UA Roku:** as regras do Cloudflare (zonas `pmtv.top`,
@@ -92,9 +111,10 @@ isso. Observação: o Cloudflare bloqueia acessos fora de BR/PT e ASNs de datace
 
 ### 10. Dá para testar no navegador? Como publicar na Roku? Beta é obrigatório?
 **Teste no navegador:** https://ricardtech.github.io/PlayMax_Roku/preview/ — preview
-navegável com dados demo, remote simulado, fluxo de ativação, Home, TV ao Vivo, Filmes,
-Séries, Favoritos, Histórico e player com gráficos. Ele não substitui o teste de
-playback real em hardware Roku.
+navegável com dados demo, remote simulado, fluxo de ativação limpo, Home, TV ao Vivo,
+Filmes, Séries, Favoritos, Histórico, player com controles reais/HUD compacto e
+simulador externo de MAC real (consulta `/version` e `/auth` do Painel v2). Ele não
+substitui o teste de playback real em hardware Roku.
 
 **Publicação na Roku Channel Store (público):**
 1. Crie uma conta em https://developer.roku.com e acesse o Dashboard.
@@ -127,11 +147,12 @@ sideload/beta em um Roku físico quando houver, e depois enviar o pacote à cert
 | Verificação | Resultado |
 | :--- | :--- |
 | BrighterScript 0.73.10 (`bunx --bun brighterscript`) em `source/` + `components/` + `manifest` | **Sem erros** |
-| Build do pacote Roku (`./scripts/build.sh` → `dist/PlayMax_Roku.zip`, 24 arquivos, ~2,8 MB) | **OK** |
+| Build do pacote Roku (`./scripts/build.sh` → `dist/PlayMax_Roku.zip`) | **OK** |
 | `git apply --check` do patch de backend contra `PlayMax_TVMSX` | **Aplica limpo** (nenhuma alteração feita no projeto original) |
-| `cargo check` + `cargo test --bins` do backend patchado em cópia `/tmp/opencode/tvmsx_check` | **OK** — compilou sem erros (3m05s) e **14/14 testes passaram** (inclui `detects_roku_tv` e `detects_roku_os_94_legacy_ua`) |
-| Preview web no navegador | Fluxo ativação → Home → TV ao Vivo → Player validado; progresso salvo |
+| `cargo check` + `cargo test` do backend patchado em cópia `/tmp/opencode/tvmsx_check` | **OK** — `cargo check` sem erros e **18/18 testes passaram** (inclui Roku, DoH wire/JSON/cache/perfis) |
+| Preview web no navegador (Chrome headless/CDP 1600×900) | Fluxos validados: ativação limpa, Home, TV ao Vivo, Filmes, Séries, Histórico, Favoritos, Esportes, Busca, Configurações e player (Pausar/Iniciar primeiro, Voltar último, HUD compacto, progresso salvo); logos transparentes |
 | Roku físico / emulador | **Não testado** (sem aparelho disponível) |
+| Simulação de MAC real no preview | `GET /version` e `POST /auth` v2 com payload Roku testados; MAC de teste retornou `is_pending` (aguardando liberação no Painel) |
 | Publicação na Channel Store | Depende da conta Roku Developer, assets/screenshots e revisão Roku |
 
 O patch de backend **não tem efeito em produção até ser aplicado e o backend recompilado
@@ -145,29 +166,31 @@ depois do patch (por causa do `device_type`).
 
 ```text
 PlayMax_Roku/
-├── manifest                      # Roku manifest (1.0.0, ui_resolutions=hd, splash, ícones)
-├── VERSION                       # 1.0.0
+├── manifest                      # Roku manifest (1.1.0, ui_resolutions=hd, splash, ícones)
+├── VERSION                       # 1.1.0
 ├── CHANGELOG.md                  # Keep a Changelog + métricas de código
 ├── DOCUMENTACAO_COMPLETA.md      # Documentação técnica integral
 ├── source/
 │   ├── main.brs                  # Entrypoint roSGScreen / MainScene
-│   ├── config.brs                # Configuração central + override de api_base
-│   ├── utils.brs                 # Helpers (JSON, URL, listas, formatação)
+│   ├── config.brs                # Configuração central + overrides api_base/backend_base
+│   ├── utils.brs                 # Helpers (JSON, URL, listas, datas BR, formatação)
 │   ├── device.brs                # ChannelClientId → MAC determinístico + perfil Roku
-│   ├── api.brs                   # Fila de ApiTask, headers e payload de telemetria
+│   ├── api.brs                   # Fila de ApiTask, headers, telemetria PT-BR e bloqueio CDN
 │   └── theme.brs                 # Paleta oficial Play Max v7
 ├── components/
 │   ├── ApiTask.xml/.brs          # Task HTTP assíncrona (GET/POST, TLS, timeout)
-│   ├── MainScene.xml/.brs        # Cenas, navegação, catálogos, ativação, favoritos
-│   └── PlayerView.xml/.brs       # Player Video + HUD + gráficos + progresso
+│   ├── MainScene.xml/.brs        # Cenas limpas, navegação, catálogos, ativação, favoritos
+│   └── PlayerView.xml/.brs       # Player Video + HUD compacto + controles + progresso
 ├── preview/                      # Preview web navegável (GitHub Pages)
-├── backend_patch/                # Patch isolado do PlayMax_TVMSX + README + .patch
+├── backend_patch/                # Patch isolado do PlayMax_TVMSX (inclui DoH) + README + .patch
 ├── images/                       # Ícones, splash e logos oficiais da store
 ├── scripts/validate.sh           # Validação BrighterScript
 └── scripts/build.sh              # Gera dist/PlayMax_Roku.zip
 ```
 
 ## Aplicando o patch de backend
+
+O patch inclui detecção Roku, `activation`, telemetria PT-BR e DoH (`DOH_PROFILE=0..3`, padrão `0` Cloudflare).
 
 ```bash
 cd /caminho/PlayMax_TVMSX

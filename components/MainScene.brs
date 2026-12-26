@@ -7,6 +7,13 @@ sub init()
     m.authenticated = false
     m.activationPending = false
     m.bootLoading = false
+    m.authLoading = false
+    m.versionLoading = false
+    m.catalogsLoaded = false
+    m.appVersion = "7.3.1"
+    m.appVersionCode = 70301
+    m.expiresAt = ""
+    m.accountStatus = "Ativo"
     m.pendingRequests = 0
     m.appOpenedTracked = false
     m.telemetryCount = 0
@@ -40,23 +47,22 @@ sub init()
     m.games = []
     m.lastChannelId = ""
     m.watchedLive = []
+    m.prefs = { groupChannels: true, preferredQuality: "HD", autoFallback: true }
     m.telemetrySent = {}
     m.failMessage = ""
 
     m.sidebar = m.top.findNode("sidebar")
+    m.sideBg = m.top.findNode("sideBg")
+    m.sideLine = m.top.findNode("sideLine")
+    m.sideLogo = m.top.findNode("sideLogo")
+    m.sideVer = m.top.findNode("sideVer")
     m.sideMac = m.top.findNode("sideMac")
-    m.sideApi = m.top.findNode("sideApi")
-    m.sideUser = m.top.findNode("sideUser")
-    m.sideHint = m.top.findNode("sideHint")
     m.topTitle = m.top.findNode("topTitle")
-    m.topUser = m.top.findNode("topUser")
     m.topClock = m.top.findNode("topClock")
     m.homeGroup = m.top.findNode("homeGroup")
     m.homeTitle = m.top.findNode("homeTitle")
     m.homeSub = m.top.findNode("homeSub")
-    m.homeStats = m.top.findNode("homeStats")
     m.homeList = m.top.findNode("homeList")
-    m.homeDetail = m.top.findNode("homeDetail")
     m.catalogGroup = m.top.findNode("catalogGroup")
     m.catTitle = m.top.findNode("catTitle")
     m.catSub = m.top.findNode("catSub")
@@ -67,11 +73,8 @@ sub init()
     m.activationGroup = m.top.findNode("activationGroup")
     m.actTitle = m.top.findNode("actTitle")
     m.actMac = m.top.findNode("actMac")
-    m.actKey = m.top.findNode("actKey")
     m.actStatus = m.top.findNode("actStatus")
     m.actSteps = m.top.findNode("actSteps")
-    m.qrPoster = m.top.findNode("qrPoster")
-    m.qrCaption = m.top.findNode("qrCaption")
     m.searchGroup = m.top.findNode("searchGroup")
     m.searchHint = m.top.findNode("searchHint")
     m.searchBox = m.top.findNode("searchBox")
@@ -96,19 +99,18 @@ sub init()
     m.playerView.observeField("closed", "onPlayerClosed")
     m.pollTimer.observeField("fire", "onPoll")
 
+    m.sideVer.text = "v" + m.cfg.version
     m.sideMac.text = "MAC: " + m.device.mac
-    m.sideApi.text = m.cfg.apiBase
-    m.sideUser.text = "Convidado"
-    m.homeTitle.text = "Bem-vindo ao Play Max"
-    m.homeSub.text = "Roku Edition · " + PMDeviceSummary(m.device)
+    m.homeTitle.text = "Olá"
+    m.homeSub.text = ""
     m.actTitle.text = "Ative seu Play Max"
+    m.actMac.text = m.device.mac
 
     loadLocalState()
     updateClock()
-    m.homeDetail.text = "Pressione OK ou para a direita para navegar."
     m.sidebar.setFocus(true)
     m.focusArea = "sidebar"
-    requestBootstrap()
+    requestVersion()
 end sub
 
 ' ---------- Estado local ----------
@@ -123,6 +125,23 @@ sub loadLocalState()
         end if
     end if
     reloadLocalProgress()
+    if reg.Exists("prefs") then
+        rawPrefs = reg.Read("prefs")
+        if rawPrefs <> "" then
+            parsedPrefs = ParseJson(rawPrefs)
+            if PMIsAA(parsedPrefs) then
+                if parsedPrefs.DoesExist("groupChannels") then m.prefs["groupChannels"] = parsedPrefs["groupChannels"] = true
+                if parsedPrefs.DoesExist("autoFallback") then m.prefs["autoFallback"] = parsedPrefs["autoFallback"] = true
+                if parsedPrefs.DoesExist("preferredQuality") then m.prefs["preferredQuality"] = PMToStr(parsedPrefs["preferredQuality"])
+            end if
+        end if
+    end if
+end sub
+
+sub savePrefs()
+    reg = CreateObject("roRegistrySection", m.cfg.registrySection)
+    reg.Write("prefs", FormatJson(m.prefs))
+    reg.Flush()
 end sub
 
 sub reloadLocalProgress()
@@ -173,11 +192,6 @@ end sub
 ' ---------- Relogio e polling ----------
 sub updateClock()
     m.topClock.text = PMNowLabel()
-    if m.authenticated then
-        m.sideUser.text = m.profileId
-        status = PMToStr(PMGetAA(PMGetAA(m.bootstrap, "account", {}), "status", "Ativo"))
-        m.topUser.text = m.profileId + " · " + status + " · v" + m.cfg.version
-    end if
 end sub
 
 sub onPoll()
@@ -187,12 +201,9 @@ sub onPoll()
     end if
 end sub
 
-' ---------- Bootstrap / ativacao ----------
+' ---------- Versionamento / autenticacao direta no Painel v2 / catalogos ----------
 sub requestBootstrap()
-    if m.bootLoading then return
-    m.bootLoading = true
-    url = PMBuildUrl(m.cfg.apiBase, "/api/app/bootstrap", { device_id: m.device.mac })
-    PMApiGet(m.top, "onBootstrapResponse", url, PMApiHeaders(m.cfg, m.device), { type: "bootstrap" })
+    requestVersion()
 end sub
 
 function popTask(ev as Object) as Dynamic
@@ -202,83 +213,135 @@ function popTask(ev as Object) as Dynamic
     try
         m.top.removeChild(task)
     catch e
-        print "removeChild bootstrap: "; e
+        print "removeChild task: "; e
     end try
     return resp
 end function
 
-sub onBootstrapResponse(ev as Object)
-    m.bootLoading = false
-    task = ev.GetRoSGNode()
-    if task = invalid then return
-    resp = task.response
-    m.top.removeChild(task)
-    if not PMIsAA(resp) then return
-    if not PMGetAA(resp, "ok", false) then
-        m.topUser.text = "Sem conexão com a API · nova tentativa em 8s"
-        if not m.authenticated then showOfflineState(PMToStr(PMGetAA(resp, "error", "Erro de rede")))
+sub requestVersion()
+    if m.versionLoading then return
+    m.versionLoading = true
+    url = PMBuildUrl(m.cfg.apiBase, "/version", { app_id: "playmax" })
+    PMApiGet(m.top, "onVersionResponse", url, PMApiHeaders(m.cfg, m.device), { type: "version" })
+end sub
+
+sub onVersionResponse(ev as Object)
+    m.versionLoading = false
+    resp = popTask(ev)
+    if PMIsAA(resp) and PMGetAA(resp, "ok", false) then
+        d = PMGetAA(resp, "parsed", invalid)
+        if PMIsAA(d) then
+            v = PMToStr(PMGetAA(d, "version", ""))
+            vc = PMInt(PMGetAA(d, "version_code", 0), 0)
+            if v <> "" then m.appVersion = v
+            if vc > 0 then m.appVersionCode = vc
+        end if
+    end if
+    requestAuth()
+end sub
+
+sub requestAuth()
+    if m.authLoading then return
+    m.authLoading = true
+    payload = {
+        mac: m.device.mac,
+        device_code: m.device.mac,
+        device_id: m.device.mac,
+        device_type: "Smart TV",
+        device_model: m.device.model,
+        device_brand: "Roku",
+        os_family: "RokuOS",
+        app_name: "Play Max",
+        app_version: m.appVersion,
+        version_code: m.appVersionCode,
+        platform: "Roku",
+        package_name: m.cfg.packageName
+    }
+    headers = PMApiHeaders(m.cfg, m.device)
+    headers["X-OS-Family"] = "RokuOS"
+    url = PMBuildUrl(m.cfg.apiBase, "/auth", invalid)
+    PMApiPost(m.top, "onAuthResponse", url, headers, FormatJson(payload), { type: "auth" })
+end sub
+
+sub onAuthResponse(ev as Object)
+    m.authLoading = false
+    resp = popTask(ev)
+    if not PMIsAA(resp) or not PMGetAA(resp, "ok", false) then
+        showOfflineState()
         return
     end if
-    data = PMGetAA(resp, "parsed", invalid)
-    if not PMIsAA(data) then return
-    handleBootstrap(data)
+    d = PMGetAA(resp, "parsed", invalid)
+    if not PMIsAA(d) then
+        showOfflineState()
+        return
+    end if
+    handleAuth(d)
 end sub
 
-sub showOfflineState(msg as String)
-    m.page = "activation"
-    m.activationGroup.visible = true
-    m.homeGroup.visible = false
-    m.catalogGroup.visible = false
-    m.searchGroup.visible = false
-    m.settingsGroup.visible = false
-    m.actMac.text = "MAC: " + m.device.mac
-    m.actKey.text = "Código: aguardando servidor"
-    m.actStatus.text = "Sem conexão com o servidor"
-    m.actSteps.text = "Não foi possível falar com " + m.cfg.apiBase + " (" + msg + ")." + Chr(10) + Chr(10) + "Verifique a internet da TV. O app tenta novamente a cada 8 segundos." + Chr(10) + Chr(10) + "MAC enviado: " + m.device.mac
-    m.qrPoster.uri = ""
-    m.qrCaption.text = ""
-end sub
+function firstProfileAA(d as Object) as Dynamic
+    for each key in ["urls", "result", "profiles"]
+        arr = PMGetAA(d, key, invalid)
+        if PMIsArray(arr) and arr.Count() > 0 and PMIsAA(arr[0]) then return arr[0]
+    end for
+    return invalid
+end function
 
-sub handleBootstrap(data as Object)
-    m.bootstrap = data
-    account = PMGetAA(data, "account", {})
-    username = PMToStr(PMGetAA(account, "username", ""))
-    isAuth = PMGetAA(data, "authenticated", false)
-    wasAuth = m.authenticated
-    m.profileId = username
+function extractAuthStr(d as Object, prof as Dynamic, keys as Object) as String
+    for each k in keys
+        v = PMGetAA(d, k, invalid)
+        if v <> invalid and PMToStr(v).Trim() <> "" then return PMToStr(v).Trim()
+        if PMIsAA(prof) then
+            v = PMGetAA(prof, k, invalid)
+            if v <> invalid and PMToStr(v).Trim() <> "" then return PMToStr(v).Trim()
+        end if
+    end for
+    return ""
+end function
+
+sub handleAuth(d as Object)
+    m.bootstrap = d
+    prof = firstProfileAA(d)
+    username = extractAuthStr(d, prof, ["username", "user", "profile_id", "profile", "login"])
+    if Left(username, 1) = "@" then username = Mid(username, 2)
+    expires = extractAuthStr(d, prof, ["expires_at", "expiredDate", "expire_date", "exp_date", "expiration", "expiry_date", "valid_until"])
+    statusRaw = PMToStr(PMGetAA(d, "status", ""))
+    sl = LCase(statusRaw)
+    isAuth = PMGetAA(d, "authenticated", false) = true
+    blocked = PMGetAA(d, "blocked", false) = true
+    expired = PMGetAA(d, "is_expired", false) = true or PMGetAA(d, "expired", false) = true
+    if Instr(1, sl, "bloq") > 0 then blocked = true
+    if Instr(1, sl, "expir") > 0 or sl = "expired" then expired = true
+    if blocked then isAuth = false
+    if expired then isAuth = false
 
     if not isAuth then
         m.authenticated = false
         m.activationPending = true
-        act = PMGetAA(data, "activation", invalid)
-        if not PMIsAA(act) then act = {}
-        m.activation = act
-        showActivation(act, account, data)
+        m.profileId = ""
+        showActivation(blocked, expired)
         return
     end if
 
+    wasAuth = m.authenticated
     m.authenticated = true
     m.activationPending = false
-    m.liveCats = mergeCategoryList(PMGetAA(data, "live_categories", []))
-    m.channels = mergeCatalogList(PMGetAA(data, "channels", []))
-    m.vodCats = mergeCategoryList(PMGetAA(data, "vod_categories", []))
-    m.vods = mergeCatalogList(PMGetAA(data, "vods", []))
-    m.seriesCats = mergeCategoryList(PMGetAA(data, "series_categories", []))
-    m.series = mergeCatalogList(PMGetAA(data, "series", []))
-    m.games = mergeCatalogList(PMGetAA(data, "games", []))
+    m.profileId = username
+    m.expiresAt = expires
+    m.accountStatus = "Ativo"
+    m.sideBg.visible = true
+    m.sideLine.visible = true
+    m.sideLogo.visible = true
+    m.sidebar.visible = true
 
-    m.sideUser.text = m.profileId
-    m.topUser.text = m.profileId + " · " + PMToStr(PMGetAA(account, "status", "Ativo")) + " · v" + m.cfg.version
-
-    if m.channels.Count() = 0 then requestLiveCatalog()
-    if m.vods.Count() = 0 then requestVodCatalog()
-    if m.series.Count() = 0 then requestSeriesCatalog()
+    if not m.catalogsLoaded then
+        requestCatalogs()
+    end if
     requestFavorites()
     requestProgress()
 
     if not m.appOpenedTracked then
         m.appOpenedTracked = true
-        sendTelemetry("app_open", { screen: "Home", media_type: "app", player_state: "open" })
+        sendTelemetry("Abriu Aplicativo", { screen: "Home", media_type: "app", player_state: "open" })
     end if
 
     if not wasAuth then
@@ -290,65 +353,87 @@ sub handleBootstrap(data as Object)
     end if
 end sub
 
-sub showActivation(act as Object, account as Object, data as Object)
+sub requestCatalogs()
+    url = PMBuildUrl(m.cfg.backendBase, "/api/app/bootstrap", { device_id: m.device.mac })
+    PMApiGet(m.top, "onCatalogsResponse", url, PMApiHeaders(m.cfg, m.device), { type: "catalogs" })
+end sub
+
+sub onCatalogsResponse(ev as Object)
+    resp = popTask(ev)
+    if not PMIsAA(resp) or not PMGetAA(resp, "ok", false) then return
+    d = PMGetAA(resp, "parsed", invalid)
+    if not PMIsAA(d) then return
+    handleCatalogs(d)
+end sub
+
+sub handleCatalogs(data as Object)
+    m.catalogsLoaded = true
+    m.liveCats = mergeCategoryList(PMGetAA(data, "live_categories", []))
+    m.channels = mergeCatalogList(PMGetAA(data, "channels", []))
+    m.vodCats = mergeCategoryList(PMGetAA(data, "vod_categories", []))
+    m.vods = mergeCatalogList(PMGetAA(data, "vods", []))
+    m.seriesCats = mergeCategoryList(PMGetAA(data, "series_categories", []))
+    m.series = mergeCatalogList(PMGetAA(data, "series", []))
+    m.games = mergeCatalogList(PMGetAA(data, "games", []))
+    if m.channels.Count() = 0 then requestLiveCatalog()
+    if m.vods.Count() = 0 then requestVodCatalog()
+    if m.series.Count() = 0 then requestSeriesCatalog()
+    if m.page = "home" then renderHome()
+end sub
+
+sub showOfflineState()
     m.page = "activation"
+    m.authenticated = false
+    m.sideBg.visible = false
+    m.sideLine.visible = false
+    m.sideLogo.visible = false
+    m.sidebar.visible = false
     m.activationGroup.visible = true
     m.homeGroup.visible = false
     m.catalogGroup.visible = false
     m.searchGroup.visible = false
     m.settingsGroup.visible = false
-    m.topTitle.text = "Ativação do Roku"
-    m.topUser.text = "Aguardando liberação no Painel Unificado"
+    m.topTitle.text = "Play Max"
     m.actTitle.text = "Ative seu Play Max"
-    m.actMac.text = "MAC: " + m.device.mac
-    deviceKey = PMToStr(PMGetAA(act, "device_key", PMGetAA(act, "device_code", "")))
-    deviceCode = PMToStr(PMGetAA(act, "device_code", deviceKey))
-    key = deviceKey
-    if key = "" then key = deviceCode
-    if key = "" then key = m.device.mac
-    m.actKey.text = "Código: " + key
-    status = PMToStr(PMGetAA(account, "status", ""))
-    blocked = PMGetAA(act, "blocked", false)
-    expired = PMGetAA(act, "expired", false)
-    sl = LCase(status)
-    if Instr(1, sl, "bloq") > 0 then blocked = true
-    if Instr(1, sl, "expir") > 0 then expired = true
-    if blocked then
-        m.actStatus.text = "Dispositivo BLOQUEADO pelo Gestor de Clientes"
-    else if expired then
-        m.actStatus.text = "Assinatura EXPIRADA"
-    else
-        m.actStatus.text = "Aguardando liberação no Painel Unificado"
-    end if
-    painel = PMToStr(PMGetAA(data, "painel_url", PMGetAA(m.cfg, "painelUrl", "")))
-    if painel = "" then painel = PMToStr(m.cfg.painelUrl)
-    renewal = PMToStr(PMGetAA(act, "renewal_link", ""))
-    whats = PMToStr(PMGetAA(act, "support_whatsapp", ""))
-    steps = "1. Abra o Painel Unificado: " + painel + Chr(10)
-    steps = steps + "2. Informe o código " + key + " ou o MAC " + m.device.mac + Chr(10)
-    steps = steps + "3. Escaneie o QR Code ao lado (quando disponível)" + Chr(10)
-    if renewal <> "" then steps = steps + "4. Renovação: " + renewal + Chr(10)
-    if whats <> "" then steps = steps + "5. Suporte WhatsApp: " + whats + Chr(10)
-    steps = steps + Chr(10) + "O aparelho é identificado de forma permanente pelo MAC derivado do ChannelClientId. Esta tela atualiza automaticamente a cada 8 segundos."
-    m.actSteps.text = steps
-    qr = PMToStr(PMGetAA(act, "qr_code_url", ""))
-    if Left(qr, 4) = "http" then
-        m.qrPoster.uri = qr
-        m.qrCaption.text = "Escaneie para liberar este aparelho"
-    else
-        m.qrPoster.uri = ""
-        m.qrCaption.text = "QR Code disponível no Painel Unificado"
-    end if
+    m.actMac.text = m.device.mac
+    m.actStatus.text = "Sem conexão no momento. Tentando novamente..."
+    m.actSteps.text = "Verifique a internet da TV. O aplicativo tenta novamente automaticamente."
+    m.top.setFocus(true)
+    m.focusArea = "sidebar"
+end sub
 
+sub showActivation(blocked as Boolean, expired as Boolean)
+    m.page = "activation"
+    m.sideBg.visible = false
+    m.sideLine.visible = false
+    m.sideLogo.visible = false
+    m.sidebar.visible = false
+    m.activationGroup.visible = true
+    m.homeGroup.visible = false
+    m.catalogGroup.visible = false
+    m.searchGroup.visible = false
+    m.settingsGroup.visible = false
+    m.topTitle.text = "Play Max"
+    m.actTitle.text = "Ative seu Play Max"
+    m.actMac.text = m.device.mac
     evt = ""
+    motivo = ""
     if blocked then
-        evt = "device_blocked"
+        m.actStatus.text = "Aparelho bloqueado. Entre em contato com o suporte pelo WhatsApp."
+        evt = "Acesso Bloqueado pelo Gestor de Clientes"
+        motivo = "Cliente Bloqueado/Inativo no Gestor de Clientes"
     else if expired then
-        evt = "device_expired"
+        m.actStatus.text = "Assinatura expirada. Entre em contato com o suporte pelo WhatsApp."
+        evt = "Assinatura Expirada no Gestor de Clientes"
+        motivo = "Assinatura Expirada no Gestor de Clientes"
+    else
+        m.actStatus.text = "Aguardando liberação do teste."
+        motivo = ""
     end if
+    m.actSteps.text = "Para liberar o teste neste aparelho, entre em contato com o suporte pelo WhatsApp e envie uma foto do MAC exibido acima." + Chr(10) + Chr(10) + "A tela será liberada automaticamente após a confirmação do suporte."
     if evt <> "" and not m.telemetrySent.DoesExist(evt) then
         m.telemetrySent[evt] = true
-        sendTelemetry(evt, { screen: "Ativacao", device_key: key, player_state: evt, error_code: UCase(evt), error_message: status })
+        sendTelemetry(evt, { screen: "Ativacao", player_state: "blocked", media_type: "app", error_message: motivo, cdn_reason: motivo })
     end if
     m.top.setFocus(true)
     m.focusArea = "sidebar"
@@ -381,29 +466,29 @@ end function
 
 ' ---------- Requisicoes de catalogo / favoritos / progresso ----------
 sub requestLiveCatalog()
-    url = PMBuildUrl(m.cfg.apiBase, "/api/app/catalog/live", { device_id: m.device.mac })
+    url = PMBuildUrl(m.cfg.backendBase, "/api/app/catalog/live", { device_id: m.device.mac })
     PMApiGet(m.top, "onLiveCatalogResponse", url, PMApiHeaders(m.cfg, m.device), { type: "live_catalog" })
 end sub
 
 sub requestVodCatalog()
-    url = PMBuildUrl(m.cfg.apiBase, "/api/app/catalog/vod", { device_id: m.device.mac })
+    url = PMBuildUrl(m.cfg.backendBase, "/api/app/catalog/vod", { device_id: m.device.mac })
     PMApiGet(m.top, "onVodCatalogResponse", url, PMApiHeaders(m.cfg, m.device), { type: "vod_catalog" })
 end sub
 
 sub requestSeriesCatalog()
-    url = PMBuildUrl(m.cfg.apiBase, "/api/app/catalog/series", { device_id: m.device.mac })
+    url = PMBuildUrl(m.cfg.backendBase, "/api/app/catalog/series", { device_id: m.device.mac })
     PMApiGet(m.top, "onSeriesCatalogResponse", url, PMApiHeaders(m.cfg, m.device), { type: "series_catalog" })
 end sub
 
 sub requestFavorites()
     if m.profileId = "" then return
-    url = PMBuildUrl(m.cfg.apiBase, "/api/app/favorites", { profile_id: m.profileId })
+    url = PMBuildUrl(m.cfg.apiBase, "/favorites", { profile_id: m.profileId })
     PMApiGet(m.top, "onFavoritesResponse", url, PMApiHeaders(m.cfg, m.device), { type: "favorites_get" })
 end sub
 
 sub requestProgress()
     if m.profileId = "" then return
-    url = PMBuildUrl(m.cfg.apiBase, "/api/app/progress", { profile_id: m.profileId })
+    url = PMBuildUrl(m.cfg.apiBase, "/progress", { profile_id: m.profileId })
     PMApiGet(m.top, "onProgressResponse", url, PMApiHeaders(m.cfg, m.device), { type: "progress_get" })
 end sub
 
@@ -442,6 +527,8 @@ sub onFavoritesResponse(ev as Object)
     if not PMIsAA(resp) or not PMGetAA(resp, "ok", false) then return
     d = PMGetAA(resp, "parsed", invalid)
     if not PMIsAA(d) then return
+    inner = PMGetAA(d, "data", invalid)
+    if PMIsAA(inner) then d = inner
     applyFavorites(d)
     if m.page = "favorites" then renderCurrentPage()
     if m.page = "live" or m.page = "vod" or m.page = "series" then updateDetailForFocused()
@@ -511,7 +598,11 @@ sub onProgressResponse(ev as Object)
     resp = popTask(ev)
     if not PMIsAA(resp) or not PMGetAA(resp, "ok", false) then return
     d = PMGetAA(resp, "parsed", invalid)
-    if PMIsAA(d) then mergeServerProgress(d)
+    if PMIsAA(d) then
+        inner = PMGetAA(d, "data", invalid)
+        if PMIsAA(inner) or PMIsArray(inner) then d = inner
+        mergeServerProgress(d)
+    end if
     if m.page = "history" or m.page = "vod" or m.page = "series" then renderCurrentPage()
 end sub
 
@@ -704,55 +795,30 @@ end sub
 
 ' ---------- Renderizadores ----------
 sub renderHome()
+    m.homeTitle.text = "Olá, " + m.profileId
+    exp = PMFormatDateBR(m.expiresAt)
+    if exp = "" then exp = "Não informado"
+    m.homeSub.text = "Plano " + m.accountStatus + " · válido até " + exp + " · Escolha uma opção para começar."
+    m.catList.visible = false
+    navs = [
+        { page: "live", label: "TV ao Vivo · Canais e programação" },
+        { page: "vod", label: "Filmes · Catálogo de filmes" },
+        { page: "series", label: "Séries · Temporadas e episódios" },
+        { page: "sports", label: "Esportes · Jogos do dia" },
+        { page: "favorites", label: "Favoritos · Seus itens salvos" },
+        { page: "history", label: "Histórico · Continue de onde parou" },
+        { page: "search", label: "Buscar · Canais, filmes e séries" },
+        { page: "settings", label: "Configurações · Conta e preferências" }
+    ]
     entries = []
     labels = []
-    m.homeTitle.text = "Bem-vindo, " + m.profileId
-    m.homeSub.text = "Roku Edition · " + PMDeviceSummary(m.device) + " · " + m.cfg.apiBase
-    m.homeStats.text = m.channels.Count().ToStr() + " canais · " + m.vods.Count().ToStr() + " filmes · " + m.series.Count().ToStr() + " séries · " + m.games.Count().ToStr() + " jogos hoje · " + m.favorites.Count().ToStr() + " favoritos"
-    m.catList.visible = false
-
-    lastCh = findChannel(m.lastChannelId)
-    if lastCh <> invalid then
-        entries.Push({ kind: "live", item: lastCh })
-        labels.Push("Assistir agora · " + PMToStr(PMGetAA(lastCh, "name", "Canal")) + " (último canal)")
-    end if
-
-    count = 0
-    for each v in m.vods
-        key = "vod:" + PMToStr(PMGetAA(v, "id", ""))
-        e = progressEntry(key)
-        if e <> invalid and not PMGetAA(e, "completed", false) and PMGetAA(e, "time", 0) >= 10 then
-            entries.Push({ kind: "vod", item: v })
-            labels.Push("Continuar filme · " + PMToStr(PMGetAA(v, "title", "")) + " · " + progressPercent(key).ToStr() + "%")
-            count = count + 1
-            if count >= 6 then exit for
-        end if
+    for each n in navs
+        entries.Push({ kind: "nav", page: PMToStr(n.page) })
+        labels.Push(PMToStr(n.label))
     end for
-
-    entries.Push({ kind: "nav", page: "live", title: "TV ao Vivo" })
-    labels.Push("TV ao Vivo · " + m.channels.Count().ToStr() + " canais")
-    entries.Push({ kind: "nav", page: "vod", title: "Filmes" })
-    labels.Push("Filmes · " + m.vods.Count().ToStr() + " títulos")
-    entries.Push({ kind: "nav", page: "series", title: "Séries" })
-    labels.Push("Séries · " + m.series.Count().ToStr() + " títulos")
-    entries.Push({ kind: "nav", page: "sports", title: "Esportes" })
-    labels.Push("Esportes · Jogos do Dia")
-    entries.Push({ kind: "nav", page: "favorites", title: "Favoritos" })
-    labels.Push("Favoritos · " + m.favorites.Count().ToStr() + " itens")
-    entries.Push({ kind: "nav", page: "history", title: "Histórico" })
-    labels.Push("Histórico & Continuar assistindo")
-    entries.Push({ kind: "nav", page: "settings", title: "Configurações" })
-    labels.Push("Configurações & Diagnóstico")
-
     m.homeItems = entries
     PMSetListItems(m.homeList, labels, invalid)
     m.homeList.jumpToItem = 0
-    ch = lastCh
-    if ch <> invalid then
-        m.homeDetail.text = "Último canal: " + PMToStr(PMGetAA(ch, "name", "")) + Chr(10) + "MAC enviado ao Painel: " + m.device.mac + Chr(10) + Chr(10) + "Use as setas para navegar e OK para abrir. Pressione * em canais, filmes ou séries para favoritar."
-    else
-        m.homeDetail.text = "MAC deste aparelho: " + m.device.mac + Chr(10) + "Plataforma: " + m.device.userAgent + Chr(10) + Chr(10) + "Escolha TV ao Vivo, Filmes ou Séries. Pressione * para favoritar e BACK para voltar à barra lateral."
-    end if
 end sub
 
 sub renderLive()
@@ -1044,10 +1110,10 @@ sub renderFavorites()
     end for
     m.favItems = entries
     if labels.Count() = 0 then labels.Push("Nenhum favorito ainda · use * sobre um item")
-    m.catSub.text = entries.Count().ToStr() + " favoritos sincronizados por usuário + DNS via /api/app/favorites"
+    m.catSub.text = entries.Count().ToStr() + " favoritos salvos"
     PMSetListItems(m.itemList, labels, invalid)
     m.itemList.jumpToItem = 0
-    m.detailLabel.text = "Favoritos são salvos no Painel Unificado com profile_id, stream_type e stream_id e sincronizados ao abrir o app." + Chr(10) + Chr(10) + "Pressione OK para abrir ou * para remover."
+    m.detailLabel.text = "Seus favoritos ficam salvos na sua conta." + Chr(10) + Chr(10) + "Pressione OK para abrir ou * para remover."
 end sub
 
 sub renderHistory()
@@ -1066,7 +1132,7 @@ sub renderHistory()
         e = progressEntry(key)
         if e <> invalid and PMFloat(PMGetAA(e, "time", 0), 0) >= 1 then
             entries.Push({ kind: "vod", item: v })
-            labels.Push("Filme · " + PMToStr(PMGetAA(v, "title", "Filme")) + " · " + PMFloat(PMGetAA(e, "time", 0), 0).ToStr() + "s/" + PMFloat(PMGetAA(e, "duration", 0), 0).ToStr() + "s · " + progressPercent(key).ToStr() + "%")
+            labels.Push("Filme · " + PMToStr(PMGetAA(v, "title", "Filme")) + " · " + PMFormatTime(PMFloat(PMGetAA(e, "time", 0), 0)) + " / " + PMFormatTime(PMFloat(PMGetAA(e, "duration", 0), 0)) + " · " + progressPercent(key).ToStr() + "%")
         end if
     end for
     for each s in m.series
@@ -1096,10 +1162,10 @@ sub renderHistory()
     end for
     m.historyItems = entries
     if labels.Count() = 0 then labels.Push("Nenhum histórico ainda")
-    m.catSub.text = "Histórico local + progresso salvo no Painel Unificado (ao abrir em ~1s, a cada 15s, ao pausar e ao sair)"
+    m.catSub.text = "Continue de onde parou"
     PMSetListItems(m.itemList, labels, invalid)
     m.itemList.jumpToItem = 0
-    m.detailLabel.text = "Selecione um item para continuar de onde parou." + Chr(10) + Chr(10) + "Progresso salvo: " + m.progressMap.Count().ToStr() + " títulos." + Chr(10) + "Último canal: " + m.lastChannelId
+    m.detailLabel.text = "Selecione um item para continuar de onde parou."
 end sub
 
 sub renderSearch()
@@ -1151,63 +1217,69 @@ end sub
 
 sub renderSettings()
     m.catList.visible = false
-    left = "IDENTIDADE DO APARELHO" + Chr(10)
-    left = left + "MAC fixo: " + m.device.mac + Chr(10)
-    left = left + "ChannelClientId: " + m.identity.clientId + Chr(10)
-    left = left + "Modelo: " + m.device.model + " (" + m.device.modelCode + ")" + Chr(10)
-    left = left + "Sistema: RokuOS " + m.device.osVersion + Chr(10)
-    left = left + "Tela: " + m.device.display + Chr(10)
-    left = left + "Locale: " + m.device.locale + " · " + m.device.country + Chr(10)
-    left = left + "Conexão: " + m.device.connectionLabel + Chr(10)
-    left = left + "IP: " + m.device.ip + " · GW: " + m.device.gateway + Chr(10)
-    left = left + "User-Agent: " + m.device.userAgent + Chr(10) + Chr(10)
-    left = left + "O MAC é derivado do ChannelClientId e persistido em registry. Não muda ao trocar de Wi-Fi nem ao reinstalar o canal."
+    exp = PMFormatDateBR(m.expiresAt)
+    if exp = "" then exp = "Não informado"
+    left = "CONTA" + Chr(10)
+    left = left + "Usuário: " + m.profileId + Chr(10)
+    left = left + "Status: " + m.accountStatus + Chr(10)
+    left = left + "Válido até: " + exp + Chr(10) + Chr(10)
+    left = left + "APLICATIVO" + Chr(10)
+    left = left + "Versão: v" + m.cfg.version + Chr(10)
+    left = left + "MAC: " + m.device.mac
     m.settingsLeft.text = left
 
-    status = PMToStr(PMGetAA(PMGetAA(m.bootstrap, "account", {}), "status", "—"))
-    right = "CONTA E TELEMETRIA" + Chr(10)
-    right = right + "Perfil: " + m.profileId + Chr(10)
-    right = right + "Status: " + status + Chr(10)
-    right = right + "API: " + m.cfg.apiBase + Chr(10)
-    right = right + "Painel: " + m.cfg.painelUrl + Chr(10)
-    right = right + "Versão do app: " + m.cfg.version + " (build " + m.cfg.build.ToStr() + ")" + Chr(10)
-    right = right + "Versão do backend: " + m.serverVersion + Chr(10)
-    right = right + "Aptabase: " + m.cfg.aptabaseApp + " via backend" + Chr(10)
-    right = right + "Eventos enviados: " + m.telemetryCount.ToStr() + Chr(10)
+    right = "PREFERÊNCIAS" + Chr(10)
+    right = right + "Agrupamento de canais: " + prefLabel("groupChannels", "Inteligente", "Desativado") + Chr(10)
+    right = right + "Qualidade preferida: " + prefLabel("preferredQuality", "FHD", "Automática") + Chr(10)
+    right = right + "Troca automática de fonte: " + prefLabel("autoFallback", "Ativada", "Desativada") + Chr(10) + Chr(10)
     right = right + "Favoritos: " + m.favorites.Count().ToStr() + Chr(10)
-    right = right + "Progresso salvo: " + m.progressMap.Count().ToStr() + Chr(10)
-    right = right + "Canais/Filmes/Séries: " + m.channels.Count().ToStr() + "/" + m.vods.Count().ToStr() + "/" + m.series.Count().ToStr() + Chr(10) + Chr(10)
-    right = right + "MAC enviado em todas as chamadas (X-Device-Id + device_id + telemetria)."
+    right = right + "Itens no histórico: " + m.progressMap.Count().ToStr()
     m.settingsRight.text = right
 
-    PMSetListItems(m.settingsList, ["Recarregar catálogos do servidor", "Enviar telemetria de diagnóstico", "Limpar histórico local", "Repetir ativação / consultar painel"], invalid)
+    PMSetListItems(m.settingsList, ["Alternar agrupamento de canais", "Alternar qualidade preferida", "Alternar troca automática de fonte", "Limpar dados locais"], invalid)
     m.settingsList.jumpToItem = 0
 end sub
+
+function prefLabel(key as String, onText as String, offText as String) as String
+    v = m.prefs[key]
+    if v = true then return onText
+    if v = false then return offText
+    return PMToStr(v)
+end function
 
 sub onSettingsSelected(ev as Object)
     idx = m.settingsList.itemSelected
     if idx = 0 then
-        requestBootstrap()
-        requestLiveCatalog()
-        requestVodCatalog()
-        requestSeriesCatalog()
-        requestFavorites()
-        requestProgress()
-        m.settingsLeft.text = "Recarregando catálogos..."
+        m.prefs["groupChannels"] = not m.prefs["groupChannels"]
+        savePrefs()
+        renderSettings()
     else if idx = 1 then
-        sendTelemetry("speedtest_completed", { screen: "Configuracoes", player_state: "diagnostic", media_type: "app", bitrate_kbps: 0 })
-        m.settingsRight.text = "Telemetria de diagnóstico enviada para " + m.cfg.apiBase + " (evento speedtest_completed)." + Chr(10) + Chr(10) + m.settingsRight.text
+        cur = UCase(PMToStr(m.prefs["preferredQuality"]))
+        if cur = "HD" then
+            cur = "FHD"
+        else if cur = "FHD" then
+            cur = "SD"
+        else
+            cur = "HD"
+        end if
+        m.prefs["preferredQuality"] = cur
+        savePrefs()
+        renderSettings()
     else if idx = 2 then
+        m.prefs["autoFallback"] = not m.prefs["autoFallback"]
+        savePrefs()
+        renderSettings()
+    else if idx = 3 then
         reg = CreateObject("roRegistrySection", m.cfg.registrySection)
         if reg.Exists("progress") then reg.Delete("progress")
         if reg.Exists("watched_live") then reg.Delete("watched_live")
         reg.Flush()
         m.progressMap = {}
         m.watchedLive = []
-        m.settingsLeft.text = "Histórico local apagado. O histórico do Painel Unificado permanece associado ao usuário."
-    else if idx = 3 then
-        requestBootstrap()
+        renderSettings()
     end if
+    m.settingsList.setFocus(true)
+    m.focusArea = "main"
 end sub
 
 ' ---------- Detalhes / foco em itens ----------
@@ -1248,16 +1320,9 @@ sub showChannelDetail(ch as Object)
     txt = name
     if cid = m.lastChannelId then txt = txt + "  ·  ÚLTIMO CANAL"
     txt = txt + Chr(10)
-    txt = txt + "Qualidade: " + PMToStr(PMGetAA(ch, "quality", "—")) + " · Categoria: " + PMToStr(PMGetAA(ch, "category_id", "—")) + Chr(10)
-    vs = PMGetAA(ch, "variants", invalid)
-    backups = PMGetAA(ch, "backup_urls", invalid)
-    nv = 0
-    if PMIsArray(vs) then nv = vs.Count()
-    nb = 0
-    if PMIsArray(backups) then nb = backups.Count()
-    txt = txt + "Variantes: " + nv.ToStr() + " · Backups: " + nb.ToStr() + Chr(10)
+    txt = txt + "Qualidade: " + PMToStr(PMGetAA(ch, "quality", "—")) + Chr(10)
     if isFavLive(ch) then txt = txt + "Favorito: SIM (pressione * para remover)" else txt = txt + "Favorito: não (pressione * para adicionar)"
-    txt = txt + Chr(10) + "Stream forçado em HLS (.m3u8) via /proxy/stream." + Chr(10) + Chr(10)
+    txt = txt + Chr(10)
     txt = txt + epgText(cid)
     m.detailLabel.text = txt
 end sub
@@ -1267,7 +1332,7 @@ function epgText(cid as String) as String
     if m.epgCache.DoesExist(cid) then
         return PMToStr(m.epgCache[cid])
     end if
-    url = PMBuildUrl(m.cfg.apiBase, "/api/app/epg", { id: cid, device_id: m.device.mac })
+    url = PMBuildUrl(m.cfg.backendBase, "/api/app/epg", { id: cid, device_id: m.device.mac })
     PMApiGet(m.top, "onEpgResponse", url, PMApiHeaders(m.cfg, m.device), { type: "epg", channel_id: cid })
     return "Carregando programação (EPG)..."
 end function
@@ -1320,7 +1385,7 @@ sub showVodDetail(v as Object)
     plot = PMToStr(PMGetAA(v, "plot", ""))
     if plot = "" then plot = "Sinopse disponível após carregar detalhes."
     txt = txt + Chr(10) + Chr(10) + plot + Chr(10) + Chr(10)
-    txt = txt + "OK reproduz (HLS ou MP4 via proxy, com failover de backups)."
+    txt = txt + "Pressione OK para assistir."
     m.detailLabel.text = txt
 end sub
 
@@ -1371,7 +1436,7 @@ sub showHistoryDetail(entry as Object)
     else if tp = "episode" then
         s = PMGetAA(entry, "series", {})
         txt = PMToStr(PMGetAA(s, "title", "Série")) + " · T" + PMToStr(PMGetAA(entry, "season", "1")) + "E" + PMToStr(PMGetAA(entry, "episode_num", "1")) + Chr(10)
-        txt = txt + "Parou em " + PMFloat(PMGetAA(entry, "time", 0), 0).ToStr() + "s de " + PMFloat(PMGetAA(entry, "duration", 0), 0).ToStr() + "s." + Chr(10) + Chr(10) + "Pressione OK para retomar este episódio."
+        txt = txt + "Parou em " + PMFormatTime(PMFloat(PMGetAA(entry, "time", 0), 0)) + " de " + PMFormatTime(PMFloat(PMGetAA(entry, "duration", 0), 0)) + "." + Chr(10) + Chr(10) + "Pressione OK para retomar este episódio."
         m.detailLabel.text = txt
     end if
 end sub
@@ -1521,7 +1586,7 @@ end sub
 sub openSeries(s as Dynamic)
     if not PMIsAA(s) then return
     sid = PMToStr(PMGetAA(s, "id", ""))
-    url = PMBuildUrl(m.cfg.apiBase, "/api/app/series-info", { id: sid, device_id: m.device.mac })
+    url = PMBuildUrl(m.cfg.backendBase, "/api/app/series-info", { id: sid, device_id: m.device.mac })
     PMApiGet(m.top, "onSeriesInfoResponse", url, PMApiHeaders(m.cfg, m.device), { type: "series_open", series_id: sid, series: s })
 end sub
 
@@ -1565,7 +1630,9 @@ sub onSeriesInfoResponse(ev as Object)
         wantSeason = PMToStr(PMGetAA(ctx, "season", "1"))
         wantEp = PMToStr(PMGetAA(ctx, "episode_num", "1"))
         eps = PMGetAA(detail, "episodes", [])
+        m.seriesDetail = detail
         if PMIsArray(eps) then
+            m.seriesEpisodes = eps
             for each ep in eps
                 if PMIsAA(ep) and PMToStr(PMGetAA(ep, "season", "")) = wantSeason and PMToStr(PMGetAA(ep, "episode_num", "")) = wantEp then
                     openEpisode(detail, ep)
@@ -1608,7 +1675,8 @@ sub openEpisode(sd as Dynamic, ep as Dynamic)
         sources: sources,
         rawUrl: PMToStr(PMGetAA(ep, "stream_url", "")),
         startPos: startPos,
-        duration: 0
+        duration: 0,
+        episodes: PMGetAA(sd, "episodes", m.seriesEpisodes)
     }
     launchPlayer(item)
 end sub
@@ -1647,7 +1715,7 @@ sub openHistoryEntry(entry as Object)
     else if kind = "episode" then
         sid = PMToStr(PMGetAA(entry, "series_id", ""))
         s = PMGetAA(entry, "series", {})
-        url = PMBuildUrl(m.cfg.apiBase, "/api/app/series-info", { id: sid, device_id: m.device.mac })
+        url = PMBuildUrl(m.cfg.backendBase, "/api/app/series-info", { id: sid, device_id: m.device.mac })
         PMApiGet(m.top, "onSeriesInfoResponse", url, PMApiHeaders(m.cfg, m.device), {
             type: "history_episode",
             series_id: sid,
@@ -1688,13 +1756,7 @@ end sub
 
 sub showActivationFallback()
     if m.authenticated then return
-    m.activationGroup.visible = true
-    m.homeGroup.visible = false
-    m.catalogGroup.visible = false
-    m.searchGroup.visible = false
-    m.settingsGroup.visible = false
-    m.focusArea = "sidebar"
-    m.sidebar.setFocus(true)
+    showOfflineState()
 end sub
 
 ' ---------- Favoritos ----------
@@ -1758,7 +1820,7 @@ sub toggleFavorite(streamType as String, streamId as String, makeFav as Boolean)
         stream_type: streamType,
         is_favorite: makeFav
     }
-    url = PMBuildUrl(m.cfg.apiBase, "/api/app/favorites", { profile_id: m.profileId })
+    url = PMBuildUrl(m.cfg.apiBase, "/favorites", { profile_id: m.profileId })
     PMApiPost(m.top, "onFavoriteToggleResponse", url, PMApiHeaders(m.cfg, m.device), FormatJson(body), { type: "favorite_toggle", stream_type: streamType, stream_id: streamId, make_fav: makeFav })
     renderPageData()
     restoreFocus()
@@ -1775,9 +1837,9 @@ sub onFavoriteToggleResponse(ev as Object)
     resp = popTask(ev)
     if not PMIsAA(resp) then return
     if not PMGetAA(resp, "ok", false) then
-        m.catSub.text = "Falha ao sincronizar favorito com o Painel (" + PMToStr(PMGetAA(resp, "error", "erro")) + ")."
+        m.catSub.text = "Não foi possível salvar o favorito agora. Tente novamente."
     else
-        m.catSub.text = "Favorito sincronizado com o Painel Unificado por usuário + DNS."
+        m.catSub.text = "Favorito atualizado."
     end if
 end sub
 
