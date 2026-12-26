@@ -1,4 +1,4 @@
-/* Play Max Roku — preview 8.0.0 (tema v7 preto/dourado, sem vazamentos técnicos) */
+/* Play Max Roku — preview 8.0.1 (tema v7 preto/dourado, sem vazamentos técnicos) */
 :root{
   --bg:#000000; --panel:#0d0d0d; --panel2:#141414; --card:#212121; --line:#2a2a2a;
   --gold:#e5a00d; --gold2:#c48800; --txt:#ffffff; --muted:#aaaaaa;
@@ -160,6 +160,9 @@ button{color:inherit}
 .mac-label{font-size:.66em;letter-spacing:1.6px;text-transform:uppercase;color:var(--muted);margin-top:10px}
 .mac-big{font-size:1.65em;font-weight:900;letter-spacing:2px;color:var(--gold);font-variant-numeric:tabular-nums;margin-top:2px}
 .act-status{font-size:.78em;color:#ddd;margin-top:10px;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:#0a0a0a}
+.act-btn{margin-top:10px;background:linear-gradient(135deg,var(--gold),var(--gold2));color:#000;border:0;border-radius:10px;padding:10px 22px;font-size:.82em;font-weight:800;cursor:pointer}
+.act-btn:hover{filter:brightness(1.06)}
+.act-check-info{font-size:.7em;color:var(--muted);margin-top:6px;min-height:1.2em}
 .act-note{font-size:.68em;color:var(--muted);margin-top:4px}
 
 /* ===== PLAYER ===== */
@@ -257,7 +260,7 @@ button{color:inherit}
 @media (max-width:720px){.tv-wrap{padding:8px}.quick-grid{grid-template-columns:repeat(2,1fr)}.split,.split3{grid-template-columns:1fr;height:auto}.sports-grid{grid-template-columns:1fr}}
 
 
-/* ===== v8.0.0 — Home com trilhos, sidebar auto-recolhida, player live e esportes ===== */
+/* ===== v8.0.0/v8.0.1 — Home com trilhos, sidebar auto-recolhida, player live, esportes e CORS/auto-Home ===== */
 .tv-inner.compact .sidebar{display:none}
 .welcome.compact-welcome{padding:14px 20px;grid-template-columns:1fr auto}
 .welcome.compact-welcome .welcome-logo{width:74px;height:74px}

@@ -4,6 +4,77 @@ Todas as mudanças notáveis deste projeto são documentadas aqui.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [8.0.1] - 25/12/2026
+
+### Adicionado
+- **Backend dedicado do Roku em `Docker/`** (`playmax-roku-api` 8.0.1, Rust/Axum + Tokio):
+  fonte standalone derivada do patch, **isolada do `PlayMax_TVMSX`**, com `Dockerfile`
+  multi-stage, `docker-compose.yml` (apenas `expose: 3081`, **sem `ports`** no host),
+  `docker-compose.traefik.yml` (router `Host(roku-api.ricardtv.top)` no entrypoint `web`),
+  `.env.example` somente com `${VAR}` e `README.md` com checklist de deploy
+  (Traefik/Dokploy/Cloudflare Tunnel → `playmax-roku-api:3081`).
+- **Identidade própria do backend Roku**: `/health` retorna
+  `{"status":"ok","service":"playmax-roku-api","app":"PlayMax Roku","version":"8.0.1","versionCode":80001,"runtime":"rust-axum"}`;
+  `/version.json` traz `PlayMax Roku API`; telemetria, logs e UA do cliente HTTP usam
+  `playmax-roku`/`PlayMax-Roku`; chamadas ao Painel enviam `app_name: "Play Max Roku"`.
+- **User-Agent Roku no CDN Proxy** (`routes/proxy.rs`): o nó `Video` do Roku não envia
+  headers customizados, então o canal envia `client=roku&app_version={versão}&os_version={Roku OS}`
+  na query do `/proxy/stream`; o backend monta o UA de saída
+  `Roku/DVP-{os_version} (PlayMax Roku {app_version})` (ex.: `Roku/DVP-11.0 (PlayMax Roku 8.0.1)`),
+  sanitiza os tokens de versão contra injeção de cabeçalho e preserva os parâmetros ao
+  reescrever playlists `.m3u8`. Sem a query, assume `client=roku` com versão do build.
+- **Preview com liberação automática e botão de consulta:** polling a cada 8 s, verificação
+  inicial e ao recuperar foco/visibilidade; ao receber `authenticated: true`, aplica o
+  perfil, sincroniza e **entra sozinho na Home** (como no Roku real). A tela de ativação
+  ganhou botão/OK **Consultar liberação**, texto de status real e horário da última consulta.
+- **Testes do proxy Roku** (`cargo test`): UA Roku, sanitização de versão e rewrite HLS
+  preservando `client/app_version/os_version/title`.
+- **`backend_patch` atualizado**: inclui `src/routes/proxy.rs` (UA Roku) além dos 11
+  arquivos anteriores; `roku_backend.patch` regenerado com **12 arquivos** (1044 inserções,
+  47 remoções, 1443 linhas).
+
+### Alterado
+- **Versão 8.0.1** em `VERSION`, `manifest` (8/0/1), `source/config.brs`
+  (`version`/`versionCode=80001`), `preview/data.js`, `MainScene.xml` (`sideVer v8.0.1`),
+  `preview/index.html` e identidade de telemetria/UA.
+- **Backend padrão do canal migrado** de `https://pmtv.top` para o backend dedicado
+  **`https://roku-api.ricardtv.top`** (`source/config.brs`, `preview/data.js` e fallback de
+  `PlayerView.proxyUrlFor`), mantendo override `backend_base` no registry.
+- **`PlayerView.proxyUrlFor`** passa a incluir `client=roku`, `app_version` (da versão
+  local) e `os_version` (do perfil do aparelho, fallback `11.0`) na query do proxy.
+- **`source/api.brs`** adiciona `X-App-Version` e `X-OS-Version` aos headers das chamadas
+  do canal (não afeta o preflight CORS do preview).
+- **`source/utils.brs`**: novo helper `PMVersionCode("8.0.1") → 80001` para comparação
+  semântica de versões.
+- **`MainScene`**: `m.appVersion`/`m.appVersionCode` passam a derivar de `m.cfg`
+  (`8.0.1`/`80001`); `requestAuth` envia `app_name: "Play Max Roku"`; a versão do backend
+  `/version` só é adotada se for **mais nova** que a local.
+
+### Corrigido
+- **Causa raiz do OK quebrado no preview (CORS):** `preview/core.js` enviava `POST /api/v2/auth`
+  com headers customizados `x-device-code`, `x-device-type`, `x-platform`, `x-os-family` e
+  `User-Agent`. O preflight do Painel só permite
+  `content-type,authorization,x-requested-with,x-mcp-token`, então o navegador bloqueava a
+  requisição (o virtual remote parecia não responder). O preview agora usa **CORS simples**
+  (`Accept` + `Content-Type: application/json`), mantendo MAC, versão e plataforma no corpo
+  JSON; também foi removido o `GET /version` prévio, usando a versão local do app.
+- **Versão rebaixada no app Roku:** `onVersionResponse` sobrescrevia `8.0.0` por
+  `7.3.1/70301` retornado por `/version`; agora só atualiza se a versão remota for maior.
+- **Status real da ativação no preview:** o bloco de ativação passa a refletir
+  bloqueado/expirado/mensagem do Painel e falhas de rede com texto claro, sem HTML de WAF.
+
+### Segurança
+- Container do backend roda como usuário sem privilégios (`playmax`, UID 10001), sem porta
+  publicada no host (`expose: 3081` apenas), volume restrito a `/app/data` e limite de 128 MB.
+- Segredos somente via `.env` (protegido por `.gitignore`); `.env.example` não contém
+  credenciais reais. Tokens de versão sanitizados antes do UA; proxy mantém bloqueio SSRF.
+- `PlayMax_TVMSX` permanece **sem alterações**; todo o backend Roku vive em `Docker/`.
+
+### 📊 Métricas de Código
+- **Total**: **6709 linhas** de código em **20 arquivos-fonte** (`4050` `.brs` · `144` `.xml` · `2060` `.js` · `279` `.css` · `144` `.html` · `24` `.sh` · `8` `.json`).
+
+[8.0.1]: https://github.com/ricardtech/PlayMax_Roku/releases/tag/v8.0.1
+
 ## [8.0.0] - 25/12/2026
 
 ### Adicionado

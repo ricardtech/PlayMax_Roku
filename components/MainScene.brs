@@ -10,8 +10,8 @@ sub init()
     m.authLoading = false
     m.versionLoading = false
     m.catalogsLoaded = false
-    m.appVersion = "8.0.0"
-    m.appVersionCode = 80000
+    m.appVersion = m.cfg.version
+    m.appVersionCode = PMInt(m.cfg.versionCode, 80001)
     m.expiresAt = ""
     m.accountStatus = "Ativo"
     m.pendingRequests = 0
@@ -272,8 +272,13 @@ sub onVersionResponse(ev as Object)
         if PMIsAA(d) then
             v = PMToStr(PMGetAA(d, "version", ""))
             vc = PMInt(PMGetAA(d, "version_code", 0), 0)
-            if v <> "" then m.appVersion = v
-            if vc > 0 then m.appVersionCode = vc
+            if vc <= 0 and v <> "" then vc = PMVersionCode(v)
+            ' Preserva a versao local (8.0.1) e so adota a do Painel se for mais nova,
+            ' evitando que /version (7.3.1 / 70301) rebaixe o app.
+            if vc > m.appVersionCode then
+                if v <> "" then m.appVersion = v
+                m.appVersionCode = vc
+            end if
         end if
     end if
     requestAuth()
@@ -290,7 +295,7 @@ sub requestAuth()
         device_model: m.device.model,
         device_brand: "Roku",
         os_family: "RokuOS",
-        app_name: "Play Max",
+        app_name: "Play Max Roku",
         app_version: m.appVersion,
         version_code: m.appVersionCode,
         platform: "Roku",

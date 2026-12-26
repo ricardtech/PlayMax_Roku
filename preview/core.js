@@ -205,17 +205,19 @@
     if (forceSave) syncProgress(meta, time, dur, comp);
   }
   function numOrStr(v) { var n = Number(v); return isFinite(n) && String(n) === String(v) ? n : v; }
+  /* Cabeçalhos aceitos pelo CORS do Painel v2/CDN e do backend Roku.
+     Não enviar cabeçalhos customizados (x-*) nem User-Agent: o navegador bloqueia no
+     preflight; a identidade do aparelho vai no corpo/query (MAC e versão). */
   function apiHeaders(extra) {
-    var h = {
-      "Accept": "application/json",
-      "x-device-code": S.device.mac,
-      "x-device-type": "Smart TV",
-      "x-platform": "Roku",
-      "x-os-family": "RokuOS",
-      "User-Agent": P.userAgent
-    };
+    var h = { "Accept": "application/json" };
     if (extra) for (var k in extra) h[k] = extra[k];
     return h;
+  }
+  function versionCodeOf(cfg) {
+    cfg = cfg || P;
+    if (cfg && cfg.versionCode) return parseInt(cfg.versionCode, 10) || 0;
+    var parts = String((cfg && cfg.version) || "0").split(".");
+    return (parseInt(parts[0], 10) || 0) * 10000 + (parseInt(parts[1], 10) || 0) * 100 + (parseInt(parts[2], 10) || 0);
   }
   function pushSyncLog(line) {
     S.syncLog.unshift(line);
@@ -556,46 +558,36 @@
     return { authenticated: false, pending: true, blocked: false, expired: false, message: message };
   }
 
-  /* Consulta real ao Painel v2 usando o MAC informado. */
+  /* Consulta real ao Painel v2 usando o MAC informado (CORS simples: só Accept/Content-Type). */
   function checkPanelAuth(mac, cb) {
     if (typeof window.fetch !== "function") { cb({ ok: false, error: "Navegador sem suporte a consulta." }); return; }
     var m = normMac(mac || S.device.mac);
     if (!isMac(m)) { cb({ ok: false, error: "MAC inválido." }); return; }
-    fetch(P.apiBase + "/version?app_id=playmax", { headers: { "Accept": "application/json" } })
-      .then(function (r) { return r.json().catch(function () { return {}; }); })
-      .catch(function () { return {}; })
-      .then(function (ver) {
-        var appVersion = (ver && typeof ver.version === "string" && ver.version) || (ver && typeof ver.app_version === "string" && ver.app_version) || "7.3.1";
-        var versionCode = parseInt((ver && (ver.version_code || ver.versionCode)) || 70301, 10) || 70301;
-        var body = {
-          mac: m, device_code: m, device_id: m, device_type: "Smart TV",
-          device_model: "Roku DVP", device_brand: "Roku", os_family: "RokuOS",
-          app_name: "Play Max", app_version: appVersion, version_code: versionCode,
-          platform: "Roku", package_name: P.packageName
-        };
-        return fetch(P.apiBase + "/auth", {
-          method: "POST",
-          headers: {
-            "Accept": "application/json", "Content-Type": "application/json",
-            "x-device-code": m, "x-device-type": "Smart TV", "x-platform": "Roku",
-            "x-os-family": "RokuOS"
-          },
-          body: JSON.stringify(body)
-        }).then(function (r) {
-          return r.text().then(function (txt) {
-            var trimmed = String(txt || "").trim();
-            if (!trimmed || trimmed.charAt(0) === "<") {
-              /* HTML de desafio/bloqueio do CDN não é resposta da API */
-              return { ok: false, httpStatus: r.status, error: "Resposta indisponível no momento." };
-            }
-            var data = {};
-            try { data = JSON.parse(trimmed); } catch (e) { data = { message: cleanMessage(trimmed) }; }
-            return { ok: true, httpStatus: r.status, data: data };
-          });
-        });
-      })
-      .then(function (res) { cb(res); })
-      .catch(function (e) { cb({ ok: false, error: String(e && e.message ? e.message : e) }); });
+    var body = {
+      mac: m, device_code: m, device_id: m, device_type: "Smart TV",
+      device_model: "Roku DVP", device_brand: "Roku", os_family: "RokuOS",
+      app_name: "Play Max Roku", app_version: P.version, version_code: versionCodeOf(P),
+      platform: "Roku", package_name: P.packageName
+    };
+    fetch(P.apiBase + "/auth", {
+      method: "POST",
+      headers: { "Accept": "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.text().then(function (txt) {
+        var trimmed = String(txt || "").trim();
+        if (!trimmed || trimmed.charAt(0) === "<") {
+          /* HTML de desafio/bloqueio do CDN não é resposta da API */
+          return { ok: false, httpStatus: r.status, error: "Resposta indisponível no momento." };
+        }
+        var data = {};
+        try { data = JSON.parse(trimmed); } catch (e) { data = { message: cleanMessage(trimmed) }; }
+        return { ok: true, httpStatus: r.status, data: data };
+      });
+    }).then(function (res) { cb(res); })
+      .catch(function (e) {
+        cb({ ok: false, error: "Falha de conexão com o servidor (" + String(e && e.message ? e.message : e) + ")." });
+      });
   }
 
   window.PM = {

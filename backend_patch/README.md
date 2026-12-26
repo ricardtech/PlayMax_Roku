@@ -4,7 +4,7 @@ Este diretório contém as alterações necessárias no **PlayMax_TVMSX** para q
 Roku seja reconhecido como Smart TV (Roku OS), receba o objeto `activation` no bootstrap,
 envie telemetria PT-BR rica ao Aptabase e resolva hosts via **DoH (DNS Anti-Bloqueio)**.
 **Nada em `PlayMax_TVMSX` foi modificado**: os arquivos abaixo são cópias editadas e o
-patch unificado está em `roku_backend.patch` (11 arquivos, 1245 linhas / 913 inserções e 30 remoções).
+patch unificado está em `roku_backend.patch` (12 arquivos, 1443 linhas / 1044 inserções e 47 remoções).
 
 ## Arquivos alterados
 
@@ -12,8 +12,9 @@ patch unificado está em `roku_backend.patch` (11 arquivos, 1245 linhas / 913 in
 | :--- | :--- |
 | `src/services/device_detector.rs` | Detecta `Roku/DVP-...` como `brand=Roku`, `os_family=RokuOS`, `device_type=Smart TV`, `browser_engine=BrightScript`; testes `detects_roku_tv` e `detects_roku_os_94_legacy_ua`. |
 | `src/services/painel_client.rs` | `PainelAuthSession` ganha `is_pending`, `device_key`, `qr_code_url`, `renewal_link`, `support_whatsapp`, `package_name`, com parse defensivo e fallback. |
+| `src/routes/proxy.rs` | `ProxyStreamQuery` aceita `client`, `app_version` e `os_version`; `build_roku_ua` monta `Roku/DVP-{os} (PlayMax Roku {versão})` para o CDN Proxy; `sanitize_version_token` impede injeção de cabeçalho; `rewrite_m3u8` preserva `device_id`, `title`, `client=roku`, `app_version` e `os_version` nos segmentos; 3 testes novos (UA Roku, sanitização e rewrite HLS). |
 | `src/routes/msx.rs` | Bootstrap não autenticado retorna o objeto `activation` (`status`, `is_pending`, `blocked`, `expired`, `error`, `device_key`, `qr_code_url`, `renewal_link`, `support_whatsapp`, `package_name`); teste de UA Roku em `is_automated_bot`. |
-| `src/routes/telemetry.rs` | Payload ampliado (aparelho, mídia, bitrate, buffer, erro, extra); identidade Roku reforçada (`Dispositivo: Smart TV/Roku`, `Marca: Roku`, `Sistema: RokuOS`, `Pacote: top.ricardtv.roku`, `Navegador: BrightScript`, `Versão App` = `app_version` do payload, default `8.0.0`), `report_device`/`report_error` detectam Roku por UA ou `platform`/`app_id` com `roku`; `map_event_name` com eventos PT-BR capitalizados (`Abriu Aplicativo`, `Reproduziu Canal`, `Reproduziu Filme`, `Reproduziu Série`, `Qualidade de Streaming`, `Instabilidade no Canal`, `Erro de Reprodução`, `Acesso Bloqueado pelo Gestor de Clientes`, `Assinatura Expirada no Gestor de Clientes`, `Acesso Bloqueado pelo CDN Proxy`, etc.). |
+| `src/routes/telemetry.rs` | Payload ampliado (aparelho, mídia, bitrate, buffer, erro, extra); identidade Roku reforçada (`Dispositivo: Smart TV/Roku`, `Marca: Roku`, `Sistema: RokuOS`, `Pacote: top.ricardtv.roku`, `Navegador: BrightScript`, `Versão App` = `app_version` do payload, default `APP_VERSION` (8.0.1 no build atual)), `report_device`/`report_error` detectam Roku por UA ou `platform`/`app_id` com `roku`; `map_event_name` com eventos PT-BR capitalizados (`Abriu Aplicativo`, `Reproduziu Canal`, `Reproduziu Filme`, `Reproduziu Série`, `Qualidade de Streaming`, `Instabilidade no Canal`, `Erro de Reprodução`, `Acesso Bloqueado pelo Gestor de Clientes`, `Assinatura Expirada no Gestor de Clientes`, `Acesso Bloqueado pelo CDN Proxy`, etc.). |
 | `src/services/doh.rs` *(novo)* | Resolvedor DoH **dual-stack IPv4 + IPv6**: perfis `0` Cloudflare (padrão), `1` Google, `2` OpenDNS (wireformat `application/dns-message`), `3` provedor/sistema; consulta paralela `AAAA` e `A` (`tokio::join!`), retorno IPv6 + IPv4 (`merge_ip_lists`), cache Moka (TTL 600 s), failover entre provedores, fallback final para o sistema; `DohResolver` para `reqwest::dns::Resolve` com perfil em runtime (`Arc<AtomicU8>`); UA `PlayMax-Roku-DoH/{versão}`; 5 testes unitários. |
 | `src/routes/dns_resolve.rs` *(novo)* | `GET /api/dns/resolve?host=&profile=&record_type=` → `{ ok, host, profile, provider, dual_stack, addresses, ipv6, ipv4 }`; `GET /api/dns/preference` lê o perfil atual e `POST /api/dns/preference` (`{ device_id, profile: 0..3 }`) altera o perfil DoH em runtime (`Arc<AtomicU8>`), persistindo a preferência do aparelho. |
 | `src/services/mod.rs` | Exporta `pub mod doh;`. |
@@ -64,7 +65,7 @@ do aparelho pelo Painel.
 
 ## Validação
 
-- `git apply --check` contra `PlayMax_TVMSX`: aplica limpo (nenhum arquivo do projeto original alterado).
+- `git apply --check` contra `PlayMax_TVMSX`: aplica limpo (nenhum arquivo do projeto original alterado); 12 arquivos, 1443 linhas.
 - `cargo check` em cópia temporária `/tmp/opencode/tvmsx_check`: **sem erros**.
-- `cargo test`: **20 passed; 0 failed** (inclui testes de Roku, detecção de UA legado Roku OS 9.4 e 5 testes de DoH dual-stack IPv4/IPv6).
+- `cargo test`: **23 passed; 0 failed** (inclui testes de Roku, detecção de UA legado Roku OS 9.4, 5 testes de DoH dual-stack IPv4/IPv6 e 3 testes do proxy/UA Roku).
 - Ver relatório completo em `DOCUMENTACAO_COMPLETA.md` §13.

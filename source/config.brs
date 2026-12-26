@@ -2,12 +2,12 @@
 function PMConfig() as Object
     cfg = {
         appName: "Play Max",
-        version: "8.0.0",
-        versionCode: 80000,
+        version: "8.0.1",
+        versionCode: 80001,
         build: 0,
         apiBase: "https://painel.ricardtv.top/api/v2",
         painelUrl: "https://painel.ricardtv.top",
-        backendBase: "https://pmtv.top",
+        backendBase: "https://roku-api.ricardtv.top",
         packageName: "top.ricardtv.roku",
         registrySection: "PlayMaxRoku",
         proxyPath: "/proxy/stream",

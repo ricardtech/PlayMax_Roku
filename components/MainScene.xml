@@ -6,7 +6,7 @@
         <Rectangle id="sideLine" translation="[229,0]" width="1" height="720" color="0x2a2a2aff" />
         <Poster id="sideLogo" translation="[18,16]" width="194" height="106" uri="pkg:/images/logo.png" loadDisplayMode="scaleToFit" />
         <LabelList id="sidebar" translation="[0,132]" width="230" height="456" itemSize="[230,44]" itemSpacing="[0,2]" numRows="9" color="0xaaaaaaff" focusedColor="0xe5a00dff" font="font:MediumSystemFont" textHorizAlign="left" />
-        <Label id="sideVer" text="v8.0.0" translation="[18,614]" width="200" height="22" color="0xaaaaaaff" font="font:SmallSystemFont" />
+        <Label id="sideVer" text="v8.0.1" translation="[18,614]" width="200" height="22" color="0xaaaaaaff" font="font:SmallSystemFont" />
         <Label id="sideMac" text="MAC: --" translation="[18,640]" width="204" height="22" color="0xe5a00dff" font="font:SmallSystemFont" />
         <Rectangle id="topBarBg" translation="[230,0]" width="1050" height="56" color="0x080808ff" />
         <Rectangle id="topBarLine" translation="[230,55]" width="1050" height="1" color="0x222222ff" />

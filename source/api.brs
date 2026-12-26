@@ -5,6 +5,8 @@ function PMApiHeaders(cfg as Object, device as Object) as Object
         "Content-Type": "application/json",
         "User-Agent": device.userAgent,
         "X-Client": "PlayMax-Roku/" + cfg.version,
+        "X-App-Version": cfg.version,
+        "X-OS-Version": device.osVersion,
         "X-Platform": "Roku",
         "X-Device-Type": "Smart TV",
         "X-Device-Id": device.mac,

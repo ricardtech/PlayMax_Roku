@@ -185,9 +185,21 @@ function qualityShort(q as String) as String
 end function
 
 function proxyUrlFor(raw as String) as String
-    base = PMToStr(PMGetAA(m.cfg, "backendBase", "https://pmtv.top"))
+    base = PMToStr(PMGetAA(m.cfg, "backendBase", "https://roku-api.ricardtv.top"))
     if Left(raw, 4) = "http" then
-        params = { url: raw, title: m.title, device_id: m.mac }
+        appVer = PMToStr(PMGetAA(m.cfg, "version", "8.0.1"))
+        osVer = PMToStr(PMGetAA(m.device, "osVersion", ""))
+        if osVer = "" then osVer = "11.0"
+        ' Query Roku: o Video node nao envia headers customizados,
+        ' entao o backend monta o UA Roku/DVP-{os} (PlayMax Roku {app}) no CDN Proxy.
+        params = {
+            url: raw,
+            title: m.title,
+            device_id: m.mac,
+            client: "roku",
+            app_version: appVer,
+            os_version: osVer
+        }
         return PMBuildUrl(base, "/proxy/stream", params)
     end if
     if Left(raw, 1) = "/" then

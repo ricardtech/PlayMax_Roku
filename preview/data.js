@@ -1,14 +1,15 @@
-/* Play Max Roku — dados demo com os mesmos contratos do backend PlayMax_TVMSX */
+/* Play Max Roku — dados demo com os mesmos contratos do backend dedicado Play Max Roku API */
 window.PM_CONFIG = {
   appName: "Play Max",
-  version: "8.0.0",
+  version: "8.0.1",
+  versionCode: 80001,
   build: 0,
   apiBase: "https://painel.ricardtv.top/api/v2",
-  backendBase: "https://pmtv.top",
+  backendBase: "https://roku-api.ricardtv.top",
   painelUrl: "https://painel.ricardtv.top",
   packageName: "top.ricardtv.roku",
   proxyPath: "/proxy/stream",
-  userAgent: "Roku/DVP-11.0 (11.0.0.1234)",
+  userAgent: "Roku/DVP-11.0 (PlayMax Roku 8.0.1)",
   deviceType: "Smart TV",
   osFamily: "RokuOS"
 };

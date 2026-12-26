@@ -90,6 +90,21 @@ function PMBuildUrl(base as String, path as String, params as Object) as String
     return url
 end function
 
+' Converte "8.0.1" em 80001 (major*10000 + minor*100 + patch) para comparar versoes.
+function PMVersionCode(v as Dynamic) as Integer
+    s = PMToStr(v).Trim()
+    if s = "" then return 0
+    if Left(s, 1) = "v" or Left(s, 1) = "V" then s = Mid(s, 2)
+    parts = s.Split(".")
+    major = 0
+    minor = 0
+    patch = 0
+    if parts.Count() > 0 then major = PMInt(parts[0], 0)
+    if parts.Count() > 1 then minor = PMInt(parts[1], 0)
+    if parts.Count() > 2 then patch = PMInt(parts[2], 0)
+    return major * 10000 + minor * 100 + patch
+end function
+
 function PMTwo(n as Integer) as String
     if n < 10 then return "0" + n.ToStr()
     return n.ToStr()

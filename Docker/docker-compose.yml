@@ -1,0 +1,36 @@
+services:
+  playmax-roku-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: playmax-roku-api:${APP_TAG:-8.0.1}
+    container_name: playmax-roku-api
+    restart: unless-stopped
+    # Sem `ports`: a porta fica apenas na rede interna do Docker.
+    # O Traefik/Dokploy/Cloudflare Tunnel roteia roku-api.ricardtv.top -> container:3081.
+    expose:
+      - "${PORT:-3081}"
+    environment:
+      PORT: ${PORT:-3081}
+      RUST_LOG: ${RUST_LOG:-playmax_roku_api=info,tower_http=info}
+      PUBLIC_MSX_URL: ${PUBLIC_MSX_URL}
+      PAINEL_URL: ${PAINEL_URL}
+      PAINEL_INTERNAL_URL: ${PAINEL_INTERNAL_URL:-}
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN}
+      SHORTENER_STORAGE_PATH: ${SHORTENER_STORAGE_PATH:-/app/data/shortlinks.json}
+      STREAM_CONNECT_TIMEOUT_MS: ${STREAM_CONNECT_TIMEOUT_MS:-4000}
+      STREAM_FAILOVER_RETRIES: ${STREAM_FAILOVER_RETRIES:-2}
+      DOH_PROFILE: ${DOH_PROFILE:-0}
+    volumes:
+      - ${ROKU_DATA_PATH:-./data}:/app/data
+    networks:
+      - roku_internal
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+networks:
+  roku_internal:
+    name: ${ROKU_API_NETWORK:-playmax-roku-net}
+    external: ${ROKU_API_NETWORK_EXTERNAL:-false}

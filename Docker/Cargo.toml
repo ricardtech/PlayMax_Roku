@@ -1,0 +1,26 @@
+[package]
+name = "playmax-roku-api"
+version = "8.0.1"
+edition = "2021"
+description = "Backend dedicado do canal Play Max Roku (Axum + Tokio): autenticação via Painel v2, catálogos Xtream, proxy HLS/MP4 com failover, DoH dual-stack e telemetria"
+
+[dependencies]
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.7", features = ["cors", "fs", "trace", "compression-gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
+jiff = { version = "1.1", features = ["serde"] }
+moka = { version = "0.12", features = ["future"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+urlencoding = "2.1"
+rand = "0.10"
+futures-core = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

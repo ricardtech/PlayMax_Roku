@@ -252,11 +252,15 @@
   }
 
   /* ============================ PRIMEIRO ACESSO / MAC ============================ */
+  function activationStatusText(a) {
+    if (a.blocked) return "Aparelho bloqueado. Entre em contato com o suporte pelo WhatsApp.";
+    if (a.expired) return "Assinatura expirada. Entre em contato com o suporte pelo WhatsApp.";
+    if (a.message) return a.message;
+    return "Aguardando liberação do teste.";
+  }
   function renderActivation() {
     var a = S.activation;
-    var statusText = a.blocked
-      ? "Aparelho bloqueado. Entre em contato com o suporte pelo WhatsApp."
-      : (a.expired ? "Assinatura expirada. Entre em contato com o suporte pelo WhatsApp." : "Aguardando liberação do teste.");
+    var statusText = activationStatusText(a);
     activationEl.innerHTML =
       '<div class="act-card clean">' +
         '<img class="act-logo" src="assets/logo.png" alt="Play Max" onerror="this.style.display=\'none\'">' +
@@ -265,8 +269,21 @@
         '<div class="mac-label">MAC deste aparelho</div>' +
         '<div class="mac-big" id="actMac">' + esc(S.device.mac) + '</div>' +
         '<div class="act-status" id="actStatus">' + esc(statusText) + '</div>' +
+        '<button class="act-btn focusable" type="button" id="actCheck" data-key="act-check">Consultar liberação</button>' +
+        '<div class="act-check-info" id="actCheckInfo">Verificação automática a cada 8 segundos.</div>' +
         '<div class="act-note">A tela será liberada automaticamente após a confirmação do suporte.</div>' +
       '</div>';
+  }
+  function setActCheckInfo(msg) {
+    var el = document.getElementById("actCheckInfo");
+    if (el) el.textContent = msg;
+  }
+  function updateActivationStatus(out) {
+    var st = document.getElementById("actStatus");
+    if (st) st.textContent = activationStatusText({
+      blocked: !!(out && out.blocked), expired: !!(out && out.expired),
+      message: (out && out.message) || ""
+    });
   }
 
   /* ============================ HOME ============================ */
@@ -1161,38 +1178,74 @@
   var simPanel = document.getElementById("simPanel");
   var simStatus = document.getElementById("simStatus");
   var simMac = document.getElementById("simMac");
+  var authCheckInFlight = false;
   function setSimStatus(msg) { if (simStatus) simStatus.textContent = msg; }
-  function doPanelCheck() {
-    setSimStatus("Consultando a liberação do MAC " + S.device.mac + "…");
+  function enterHomeAfterAuth() {
+    PM.setAuthenticated(true);
+    PM.track("Abriu Aplicativo", { "Tela": "Início", "Status": "Ativo" });
+    navigate("home", { homeTop: true });
+    PM.syncAll(function (n) {
+      if (Object.keys(S.progress).length === 0) n = PM.seedCrossDeviceDemo();
+      if (n > 0) renderScreen();
+    });
+    setSimStatus("Liberado no Painel · usuário " + S.account.username + (S.account.expires_at ? " · validade " + PM.formatDateBR(S.account.expires_at) : ""));
+  }
+  function doPanelCheck(opts) {
+    opts = opts || {};
+    var silent = !!opts.silent;
+    if (S.authenticated || authCheckInFlight) return;
+    authCheckInFlight = true;
+    if (!silent) setSimStatus("Consultando a liberação do MAC " + S.device.mac + "…");
+    setActCheckInfo("Consultando o Painel para o MAC " + S.device.mac + "…");
     PM.checkPanelAuth(S.device.mac, function (res) {
+      authCheckInFlight = false;
       if (!res || !res.ok) {
-        setSimStatus("Não foi possível consultar agora. Verifique a conexão ou use a simulação.");
+        var emsg = (res && res.error) ? res.error : "Verifique a conexão.";
+        setActCheckInfo("Não foi possível consultar agora: " + emsg);
+        if (!silent) setSimStatus("Não foi possível consultar agora. Verifique a conexão ou use a simulação.");
         return;
       }
       var out = PM.applyPanelAuth(res.data || {});
       if (out.authenticated) {
-        PM.setAuthenticated(true);
-        PM.track("Abriu Aplicativo", { "Tela": "Início", "Status": "Ativo" });
-        navigate("home", { homeTop: true });
-        PM.syncAll(function (n) {
-          if (Object.keys(S.progress).length === 0) n = PM.seedCrossDeviceDemo();
-          if (n > 0) renderScreen();
-        });
-        setSimStatus("Liberado no Painel · usuário " + S.account.username + (S.account.expires_at ? " · validade " + PM.formatDateBR(S.account.expires_at) : ""));
+        enterHomeAfterAuth();
       } else if (out.blocked) {
         PM.track("Acesso Bloqueado pelo Gestor de Clientes", { "Motivo": "Cliente Bloqueado/Inativo no Gestor de Clientes" });
         renderScreen();
         setSimStatus("Aparelho bloqueado no Painel.");
+        setActCheckInfo("Aparelho bloqueado no Painel.");
       } else if (out.expired) {
         PM.track("Assinatura Expirada no Gestor de Clientes", { "Motivo": "Assinatura Expirada no Gestor de Clientes" });
         renderScreen();
         setSimStatus("Assinatura expirada no Painel.");
+        setActCheckInfo("Assinatura expirada no Painel.");
       } else {
-        renderScreen();
+        updateActivationStatus(out);
+        setActCheckInfo("Aguardando liberação · última verificação às " + PM.nowTime());
         setSimStatus("Aguardando liberação no Painel" + (out.message ? ": " + out.message : ""));
       }
     });
   }
+  /* Liberação automática: consulta inicial + polling a cada 8s + foco/visibilidade.
+     Quando o MAC é liberado no Painel, entra sozinho na Home (como no Roku real). */
+  function startActivationPolling() {
+    if (!S.authenticated) doPanelCheck({ silent: true });
+    setInterval(function () {
+      if (!S.authenticated && !S.player && !document.hidden) doPanelCheck({ silent: true });
+    }, 8000);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && !S.authenticated) doPanelCheck({ silent: true });
+    });
+    window.addEventListener("focus", function () {
+      if (!S.authenticated) doPanelCheck({ silent: true });
+    });
+  }
+  activationEl.addEventListener("click", function (ev) {
+    var t = ev.target;
+    if (t && (t.id === "actCheck" || (t.closest && t.closest("#actCheck")))) {
+      doPanelCheck();
+      toast("Verificando liberação…");
+    }
+  });
   function bindSim() {
     if (!simPanel) return;
     simMac.value = S.device.mac;
@@ -1219,13 +1272,7 @@
     document.getElementById("simApprove").addEventListener("click", function () {
       if (S.player) closePlayer("nav");
       PM.applyPanelAuth({ authenticated: true, username: S.account.username, expires_at: S.account.expires_at });
-      PM.setAuthenticated(true);
-      PM.track("Abriu Aplicativo", { "Tela": "Início", "Status": "Ativo" });
-      navigate("home", { homeTop: true });
-      PM.syncAll(function (n) {
-        if (Object.keys(S.progress).length === 0) n = PM.seedCrossDeviceDemo();
-        if (n > 0) renderScreen();
-      });
+      enterHomeAfterAuth();
       setSimStatus("Simulado como liberado.");
     });
     document.getElementById("simBlocked").addEventListener("click", function () {
@@ -1261,6 +1308,7 @@
   bindSim();
   renderScreen();
   setTimeout(focusFirst, 50);
+  startActivationPolling();
   if (S.authenticated) {
     PM.syncAll(function (n) {
       if (Object.keys(S.progress).length === 0) { n = PM.seedCrossDeviceDemo(); }
