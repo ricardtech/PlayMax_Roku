@@ -1050,3 +1050,12 @@ parâmetros Roku preservados.
   5. **Busca, Canais em Cards e Favoritos:** `.search-box` ampliada; canais em Busca e Favoritos renderizados como cards em `.row`; `fetchFavorites` normaliza `channel`/`tv` para `live`.
   6. **Aptabase e IP Real:** `preview/core.js` envia `Mídia` e `navigator.userAgent` real (sem mascarar navegador como Roku), `telemetry.rs` diferencia navegador de Roku real, e `proxy.rs` encaminha `X-Forwarded-For`, `X-Real-IP` e `X-Client-IP`.
 - **Validação**: `cargo test` (23/23), `bun build`, `./scripts/validate.sh` e `./scripts/build.sh` aprovados.
+
+### 16.7 Heartbeat Painel Unificado, Categoria do Último Canal, Capas Filmes Recentes e IP Direto HTTPS
+
+- **Causa raiz e correções**:
+  1. **Dispositivos Online no Painel Unificado:** o Painel Unificado v2 exige chamadas a `POST /api/v2/heartbeat` (`mac`, `is_online`, `now_playing`, `client_ip`). Adicionado `send_heartbeat_async` em `Docker/src/services/painel_client.rs`, acionado por `telemetry.rs` (`report_device`) e `proxy.rs` (`stream_proxy`).
+  2. **IP real no CDN Proxy:** quando o preview acessa URLs `https://`, `attachRealVideo` em `preview/app.js` reproduz diretamente no navegador (permitindo à Cloudflare enxergar o IP real do cliente em `cf-connecting-ip`), mantendo `/proxy/stream` (com `device_id`) para origens `http://` ou fallback.
+  3. **Categoria do último canal:** `navigate("live")` em `preview/app.js` e `showPage("live")` em `components/MainScene.brs` agora selecionam automaticamente a categoria do último canal assistido (`S.lastChannel.category_id` / `m.lastChannelId`).
+  4. **Capas em Filmes recentes:** `cardForVod` em `preview/app.js` passou a incluir `img: v.poster || v.cover || ""`.
+- **Validação**: `cargo test` (23/23), `bun build`, `./scripts/validate.sh` e `./scripts/build.sh` aprovados; imagem `alaxricard/playmax-roku-api` buildada e publicada via `SRV01BR`.

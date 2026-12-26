@@ -158,6 +158,25 @@ pub async fn stream_proxy(
 
             match req.send().await {
                 Ok(resp) if resp.status().is_success() || resp.status() == StatusCode::PARTIAL_CONTENT => {
+                    if idx == 0 && !device_tag.is_empty() && device_tag != "SMART-TV" {
+                        let hb_title = q.title.clone().unwrap_or_default();
+                        let hb_model = detected
+                            .model_hint
+                            .clone()
+                            .unwrap_or_else(|| format!("{} {}", detected.brand, detected.os_family));
+                        crate::services::painel_client::send_heartbeat_async(
+                            state.http.clone(),
+                            state.config.clone(),
+                            device_tag.to_string(),
+                            hb_model,
+                            detected.device_type.clone(),
+                            iptv_ua.clone(),
+                            client_ip.clone(),
+                            String::new(),
+                            hb_title,
+                            true,
+                        );
+                    }
                     if idx > 0 {
                         state.traffic.inc_failover();
                         warn!(

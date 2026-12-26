@@ -120,6 +120,10 @@
   function navigate(screen, opts) {
     opts = opts || {};
     if (S.player) closePlayer("nav");
+    if (screen === "live" && S.lastChannel && S.lastChannel.category_id && S.selectedCat.live === "all") {
+      var hasCat = D.live_categories.some(function (c) { return String(c.id) === String(S.lastChannel.category_id); });
+      if (hasCat) S.selectedCat.live = String(S.lastChannel.category_id);
+    }
     if (S.screen !== screen) { S.screenHistory.push(S.screen); if (S.screenHistory.length > 30) S.screenHistory.shift(); }
     S.screen = screen;
     S.sidebarExpanded = false;
@@ -347,7 +351,7 @@
     var pr = S.progress["vod:" + v.id];
     var pct = pr && pr.duration ? Math.min(100, Math.round(pr.time / pr.duration * 100)) : 0;
     var meta = (cleanYear(v.year) ? cleanYear(v.year) + " · " : "") + catName(D.vod_categories, v.category_id) + (pr && !pr.completed ? " · " + fmtTime(pr.time) : "");
-    return cardHtml({ title: v.title, quality: v.quality, progress: pr && !pr.completed ? pr : null }, {
+    return cardHtml({ title: v.title, quality: v.quality, img: v.poster || v.cover || "", progress: pr && !pr.completed ? pr : null }, {
       cls: "poster", attrs: 'data-open-vod="' + esc(v.id) + '" data-info-vod="' + esc(v.id) + '"',
       key: keyPrefix + "-" + v.id, meta: meta
     });
@@ -864,6 +868,7 @@
   function buildProxyStreamUrl(rawUrl, title) {
     if (!P.backendBase) return rawUrl;
     return P.backendBase + "/proxy/stream?url=" + encodeURIComponent(rawUrl) +
+      "&device_id=" + encodeURIComponent(S.device.mac) +
       "&client=roku&app_version=" + encodeURIComponent(P.version) +
       "&os_version=11.0&title=" + encodeURIComponent(title || "");
   }
@@ -877,7 +882,8 @@
   function attachRealVideo(meta, startPos) {
     destroyRealVideo();
     if (!videoEl || !isRealStreamUrl(meta.primary_url)) return false;
-    var streamUrl = buildProxyStreamUrl(meta.primary_url, meta.title);
+    var canDirectHttps = /^https:\/\//i.test(meta.primary_url);
+    var streamUrl = canDirectHttps ? meta.primary_url : buildProxyStreamUrl(meta.primary_url, meta.title);
     var isHls = /\.m3u8(\?|$)/i.test(meta.primary_url) || meta.type === "live";
     playerEl.classList.add("has-video");
     var seekedInitial = false;

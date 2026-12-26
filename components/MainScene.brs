@@ -679,7 +679,16 @@ sub showPage(page as String, focusMainFlag as Boolean)
     m.searchGroup.visible = (page = "search")
     m.settingsGroup.visible = (page = "settings")
     if page = "home" then m.topTitle.text = "Início"
-    if page = "live" then m.topTitle.text = "TV ao Vivo"
+    if page = "live" then
+        m.topTitle.text = "TV ao Vivo"
+        if m.liveCat = "all" and m.lastChannelId <> "" then
+            lastCh = findChannel(m.lastChannelId)
+            if lastCh <> invalid then
+                lastCid = PMToStr(PMGetAA(lastCh, "category_id", ""))
+                if lastCid <> "" then m.liveCat = lastCid
+            end if
+        end if
+    end if
     if page = "vod" then m.topTitle.text = "Filmes"
     if page = "series" then m.topTitle.text = "Séries"
     if page = "sports" then m.topTitle.text = "Esportes"

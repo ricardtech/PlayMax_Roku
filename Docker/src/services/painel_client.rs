@@ -199,3 +199,66 @@ pub fn fallback_unauthenticated(device_code: &str, msg: &str) -> PainelAuthSessi
         package_name: None,
     }
 }
+
+/// Envia heartbeat de dispositivo online e mídia em reprodução ao Painel Unificado (`/api/v2/heartbeat`).
+pub fn send_heartbeat_async(
+    http: Client,
+    cfg: AppConfig,
+    device_code: String,
+    device_model: String,
+    device_type: String,
+    user_agent: String,
+    client_ip: String,
+    username: String,
+    now_playing: String,
+    is_online: bool,
+) {
+    if device_code.trim().is_empty() || device_code == "SMART-TV" {
+        return;
+    }
+    tokio::spawn(async move {
+        let mut body = json!({
+            "mac": device_code,
+            "device_code": device_code,
+            "device_id": device_code,
+            "device_model": device_model,
+            "device_type": device_type,
+            "client_ip": client_ip,
+            "ip": client_ip,
+            "app_name": "PlayMax Roku",
+            "app_version": crate::config::APP_VERSION,
+            "version_code": crate::config::app_version_code(),
+            "package_name": "top.ricardtv.roku",
+            "is_online": if is_online { 1 } else { 0 },
+            "now_playing": now_playing
+        });
+        if !username.trim().is_empty() {
+            body["username"] = json!(username);
+        }
+        let mut targets: Vec<String> = Vec::with_capacity(2);
+        if let Some(internal) = cfg.painel_internal_url.as_deref() {
+            targets.push(format!("{internal}/api/v2/heartbeat"));
+        }
+        targets.push(format!("{}/api/v2/heartbeat", cfg.painel_url));
+
+        for (idx, url) in targets.iter().enumerate() {
+            let mut req = http
+                .post(url)
+                .header("User-Agent", &user_agent)
+                .header("x-device-code", &device_code);
+            if idx == 0 && cfg.painel_internal_url.is_some() {
+                req = req.timeout(std::time::Duration::from_secs(3));
+            }
+            if !client_ip.is_empty() && client_ip != "0.0.0.0" {
+                req = req
+                    .header("X-Forwarded-For", &client_ip)
+                    .header("X-Real-IP", &client_ip);
+            }
+            if let Ok(resp) = req.json(&body).send().await {
+                if resp.status().is_success() {
+                    return;
+                }
+            }
+        }
+    });
+}

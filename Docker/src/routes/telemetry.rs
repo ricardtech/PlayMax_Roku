@@ -336,6 +336,30 @@ pub async fn report_device(
         props["Mensagem do Erro"] = json!(msg);
     }
 
+    let hb_now_playing = props
+        .get("Mídia")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let hb_user = props
+        .get("Usuário")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let hb_offline = event_name == "Fechou Aplicativo" || event_name == "Sessão Encerrada";
+    crate::services::painel_client::send_heartbeat_async(
+        state.http.clone(),
+        state.config.clone(),
+        device_id.clone(),
+        device_model.clone(),
+        device_type.clone(),
+        ua.to_string(),
+        client_ip.clone(),
+        hb_user,
+        hb_now_playing,
+        !hb_offline,
+    );
+
     aptabase::track_event_async(state.http.clone(), event_name, device_id.clone(), props);
 
     Json(json!({
