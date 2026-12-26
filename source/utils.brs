@@ -172,3 +172,27 @@ function PMMbpsFromStreamInfo(streamInfo as Dynamic, fallback as Float) as Objec
     if measured <= 0 then measured = fallback
     return { measured: measured, declared: declared, kbps: measured / 1000.0 }
 end function
+
+' Epoch atual em segundos (usado para ordenar/mergear progresso cross-device).
+function PMNowEpoch() as Integer
+    dt = CreateObject("roDateTime")
+    if dt <> invalid then return dt.AsSeconds()
+    return 0
+end function
+
+' Converte timestamp (epoch numérico ou ISO-8601) para segundos epoch.
+function PMParseTimestamp(v as Dynamic) as Integer
+    s = PMToStr(v).Trim()
+    if s = "" then return 0
+    n = PMInt(s, 0)
+    if n >= 100000000 then return n
+    if InStr(1, s, "-") > 0 or InStr(1, s, "T") > 0 or InStr(1, s, ":") > 0 then
+        try
+            dt = CreateObject("roDateTime")
+            if dt <> invalid and dt.FromISO8601String(s) then return dt.AsSeconds()
+        catch e
+            return 0
+        end try
+    end if
+    return n
+end function

@@ -101,6 +101,7 @@ sub onPlayItem()
     m.sourceIdx = 0
     m.sources = buildSources(item)
     m.live = PMToStr(PMGetAA(item, "type", "vod")) = "live"
+    if m.live then m.controlIndex = 6 else m.controlIndex = 0
     m.title = PMToStr(PMGetAA(item, "title", "Play Max"))
     m.quality = PMToStr(PMGetAA(item, "quality", "HD"))
     m.mediaType = PMToStr(PMGetAA(item, "type", "vod"))
@@ -127,7 +128,11 @@ sub onPlayItem()
     m.videoState.text = "Carregando..."
     m.progressLabel.text = "00:00 / 00:00"
     m.progressFill.width = 0
-    m.hintLabel.text = "OK ativa · Esquerda/Direita escolhem · Retroceder/Avançar 10s · Cima/Baixo ocultam controles"
+    if m.live then
+        m.hintLabel.text = "● AO VIVO · Pressione OK ou Voltar para sair do canal"
+    else
+        m.hintLabel.text = "OK ativa · Esquerda/Direita escolhem · Retroceder/Avançar 10s · Cima/Baixo ocultam controles"
+    end if
     refreshTrackLists()
     refreshControls()
     m.tickTimer.control = "start"
@@ -409,27 +414,34 @@ sub refreshControls()
     end if
     m.ctrlLabels[1].text = "⏪ 10s"
     m.ctrlLabels[2].text = "⏩ 10s"
-    hasEpisodes = (m.mediaType = "episode" or m.mediaType = "series") and PMIsArray(m.episodes) and m.episodes.Count() > 0
-    if hasEpisodes then
-        m.ctrlLabels[3].text = "Temporadas/Episódios"
-        m.ctrlGroups[3].visible = true
-    else
-        m.ctrlGroups[3].visible = false
-    end if
+    m.ctrlLabels[3].text = "Temporadas/Episódios"
     m.ctrlLabels[4].text = "Áudio: " + trackLabel(m.audioTracks, m.audioIdx)
     m.ctrlLabels[5].text = "Legenda: " + trackLabel(m.subtitleTracks, m.subtitleIdx)
     m.ctrlLabels[6].text = "↩ Voltar"
+    if m.live then m.controlIndex = 6
     for i = 0 to 6
-        if not controlVisible(i) and m.controlIndex = i then m.controlIndex = 0
-        if i = m.controlIndex then
-            m.ctrlBgs[i].color = "0xe5a00dff"
-            m.ctrlLabels[i].color = "0x000000ff"
-        else
-            m.ctrlBgs[i].color = "0x1a1a1aff"
-            m.ctrlLabels[i].color = "0xffffffff"
+        vis = controlVisible(i)
+        m.ctrlGroups[i].visible = vis
+        if vis then
+            if i = m.controlIndex then
+                m.ctrlBgs[i].uri = controlBgAsset(i, true)
+                m.ctrlLabels[i].color = "0x000000ff"
+            else
+                m.ctrlBgs[i].uri = controlBgAsset(i, false)
+                m.ctrlLabels[i].color = "0xffffffff"
+            end if
         end if
     end for
 end sub
+
+function controlBgAsset(idx as Integer, focused as Boolean) as String
+    widths = [150, 100, 100, 216, 190, 190, 136]
+    w = 136
+    if idx >= 0 and idx < widths.Count() then w = widths[idx]
+    suffix = "_n.png"
+    if focused then suffix = "_f.png"
+    return "pkg:/images/btn_" + w.ToStr() + suffix
+end function
 
 function trackLabel(list as Object, idx as Integer) as String
     if not PMIsArray(list) or list.Count() = 0 then return "Padrão"
@@ -439,7 +451,10 @@ end function
 
 function controlVisible(idx as Integer) as Boolean
     if idx < 0 or idx > 6 then return false
-    if idx = 3 then return m.ctrlGroups[3].visible
+    if m.live then return idx = 6
+    if idx = 3 then
+        return (m.mediaType = "episode" or m.mediaType = "series") and PMIsArray(m.episodes) and m.episodes.Count() > 0
+    end if
     return true
 end function
 
@@ -477,7 +492,7 @@ sub activateCurrent()
 end sub
 
 sub togglePlay()
-    if m.closed or m.item = invalid then return
+    if m.closed or m.item = invalid or m.live then return
     if m.video.state = "playing" then
         m.video.control = "pause"
         saveProgress(true, "pause")
@@ -488,6 +503,7 @@ sub togglePlay()
 end sub
 
 sub cycleAudio()
+    if m.live then return
     if not PMIsArray(m.audioTracks) or m.audioTracks.Count() = 0 then return
     m.audioIdx = (m.audioIdx + 1) mod m.audioTracks.Count()
     if m.video.hasField("audioTrack") then
@@ -501,6 +517,7 @@ sub cycleAudio()
 end sub
 
 sub cycleSubtitle()
+    if m.live then return
     if not PMIsArray(m.subtitleTracks) or m.subtitleTracks.Count() = 0 then return
     m.subtitleIdx = (m.subtitleIdx + 1) mod m.subtitleTracks.Count()
     if m.video.hasField("subtitleTrack") then
@@ -531,6 +548,7 @@ sub findCurrentEpisodeIndex()
 end sub
 
 sub openEpisodesPanel()
+    if m.live then return
     if not PMIsArray(m.episodes) or m.episodes.Count() = 0 then return
     m.episodeOpen = true
     m.episodesPanel.visible = true
@@ -724,7 +742,7 @@ sub saveLocalProgress(curPos as Float, dur as Float)
     end if
     completed = (dur > 10 and (curPos / dur >= 0.92 or curPos >= dur - 2))
     key = progressKey()
-    map[key] = { time: Int(curPos), duration: Int(dur), completed: completed }
+    map[key] = { time: Int(curPos), duration: Int(dur), completed: completed, updated: PMNowEpoch() }
     if map.Count() > 24 then
         keys = []
         for each k in map
@@ -874,6 +892,22 @@ function handleKey(key as String) as Boolean
     if key = "back" or key = "home" then
         closePlayer(key)
         return true
+    end if
+    if m.live then
+        ' Em canal ao vivo somente sair e ocultar/exibir HUD são permitidos.
+        if key = "ok" then
+            closePlayer("back")
+            return true
+        end if
+        if key = "up" or key = "down" or key = "info" then
+            m.hudVisible = not m.hudVisible
+            m.osd.visible = m.hudVisible
+            return true
+        end if
+        if key = "play" or key = "pause" or key = "left" or key = "right" or key = "rewind" or key = "fastforward" then
+            return true
+        end if
+        return false
     end if
     if key = "ok" then
         activateCurrent()

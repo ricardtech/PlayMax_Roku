@@ -91,6 +91,11 @@ async fn main() {
         .route("/api/telemetry/devices", get(routes::telemetry::list_devices))
         // Resolução DNS Anti-Bloqueio (DoH) para canais/player Roku
         .route("/api/dns/resolve", get(routes::dns_resolve::resolve_dns))
+        .route(
+            "/api/dns/preference",
+            get(routes::dns_resolve::get_dns_preference)
+                .post(routes::dns_resolve::set_dns_preference),
+        )
         // Proxy com Auto-Failover & Tráfego
         .route("/proxy/stream", get(routes::proxy::stream_proxy))
         .route("/api/traffic", get(routes::traffic::get_traffic))

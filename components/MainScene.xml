@@ -6,10 +6,10 @@
         <Rectangle id="sideLine" translation="[229,0]" width="1" height="720" color="0x2a2a2aff" />
         <Poster id="sideLogo" translation="[18,16]" width="194" height="106" uri="pkg:/images/logo.png" loadDisplayMode="scaleToFit" />
         <LabelList id="sidebar" translation="[0,132]" width="230" height="456" itemSize="[230,44]" itemSpacing="[0,2]" numRows="9" color="0xaaaaaaff" focusedColor="0xe5a00dff" font="font:MediumSystemFont" textHorizAlign="left" />
-        <Label id="sideVer" text="v1.1.0" translation="[18,614]" width="200" height="22" color="0xaaaaaaff" font="font:SmallSystemFont" />
+        <Label id="sideVer" text="v8.0.0" translation="[18,614]" width="200" height="22" color="0xaaaaaaff" font="font:SmallSystemFont" />
         <Label id="sideMac" text="MAC: --" translation="[18,640]" width="204" height="22" color="0xe5a00dff" font="font:SmallSystemFont" />
-        <Rectangle translation="[230,0]" width="1050" height="56" color="0x080808ff" />
-        <Rectangle translation="[230,55]" width="1050" height="1" color="0x222222ff" />
+        <Rectangle id="topBarBg" translation="[230,0]" width="1050" height="56" color="0x080808ff" />
+        <Rectangle id="topBarLine" translation="[230,55]" width="1050" height="1" color="0x222222ff" />
         <Label id="topTitle" text="Início" translation="[252,12]" width="560" height="38" color="0xffffffff" font="font:LargeSystemFont" />
         <Label id="topClock" text="--:--" translation="[1060,14]" width="200" height="30" horizAlign="right" color="0xffffffff" font="font:MediumSystemFont" />
 
@@ -46,9 +46,9 @@
 
         <Group id="settingsGroup" visible="false" translation="[0,0]">
             <Label text="Configurações" translation="[260,70]" width="960" height="46" color="0xffffffff" font="font:LargeSystemFont" />
-            <Label id="settingsLeft" text="" translation="[260,126]" width="460" height="390" color="0xddddddff" font="font:SmallSystemFont" wrap="true" />
-            <Label id="settingsRight" text="" translation="[760,126]" width="470" height="390" color="0xddddddff" font="font:SmallSystemFont" wrap="true" />
-            <LabelList id="settingsList" translation="[260,524]" width="960" height="170" itemSize="[960,40]" itemSpacing="[0,2]" numRows="4" color="0xddddddff" focusedColor="0xe5a00dff" font="font:SmallSystemFont" textHorizAlign="left" />
+            <Label id="settingsLeft" text="" translation="[260,126]" width="460" height="350" color="0xddddddff" font="font:SmallSystemFont" wrap="true" />
+            <Label id="settingsRight" text="" translation="[760,126]" width="470" height="350" color="0xddddddff" font="font:SmallSystemFont" wrap="true" />
+            <LabelList id="settingsList" translation="[260,486]" width="960" height="220" itemSize="[960,40]" itemSpacing="[0,2]" numRows="5" color="0xddddddff" focusedColor="0xe5a00dff" font="font:SmallSystemFont" textHorizAlign="left" />
         </Group>
 
         <PlayerView id="playerView" translation="[0,0]" visible="false" />

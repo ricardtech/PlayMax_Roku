@@ -4,6 +4,93 @@ Todas as mudanças notáveis deste projeto são documentadas aqui.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [8.0.0] - 25/12/2026
+
+### Adicionado
+- **Home com trilhos de conteúdo** (`MainScene.brs`): removidos os 8 cards de atalho
+  redundantes (o menu lateral já cobre a navegação); a Home passa a exibir
+  **Continuar assistindo** (progresso/histórico), **Filmes recentes**, **Séries recentes**
+  e **Esportes hoje**, com abertura direta do episódio/canal ou do detalhe do título.
+- **Sidebar auto-recolhida em TV ao Vivo, Filmes e Séries**: em telas de conteúdo o menu
+  lateral recolhe automaticamente (`setSidebarCollapsed`) e o conteúdo ocupa a largura
+  total; `Voltar` reexibe o menu e devolve o foco à navegação. Layout de topbar, listas e
+  detalhe é recalculado dinamicamente.
+- **DNS Anti-Bloqueio nas Configurações**: card com perfil atual, provedor e resolução
+  `IPv4 + IPv6 (dual-stack)` + ação **Mudar DNS** que alterna os perfis `0` Cloudflare DoH,
+  `1` Google DoH, `2` OpenDNS DoH e `3` Provedor do sistema, persiste `dns_profile` no
+  registry e sincroniza com `POST {backendBase}/api/dns/preference`.
+- **Histórico cross-device**: histórico construído a partir de `progressMap` mesclado com
+  `GET /api/v2/progress` (inclui itens assistidos em outro app/aparelho da mesma conta);
+  categorias **Continuar assistindo** em Filmes e Séries; abrir um item retoma filme ou
+  episódio no minuto/ponto exato salvo (inclusive itens sem correspondência local no
+  catálogo, exibidos como indisponíveis neste aparelho).
+- **Esportes com transmissoras reais**: mapeamento de `canais[].nome` (API
+  `apifut.ricardtv.top`) para a grade de canais via `findChannelByName`, com fallback por
+  `channel_id` e pelos times; clicar em um jogo abre **diretamente o canal transmissor**.
+  Lista e detalhe exibem as emissoras (`Transmissão: ...`).
+- **Backend DoH dual-stack IPv4 + IPv6** (`doh.rs`): consulta paralela de `AAAA` e `A`
+  (`tokio::join!`), retorno IPv6 + IPv4 (`merge_ip_lists`), cache Moka 10 min, failover
+  entre provedores e fallback para o resolver do sistema; `GET /api/dns/resolve` retorna
+  `ipv6`, `ipv4`, `dual_stack`, `profile`, `provider` e `addresses`; nova rota
+  `GET/POST /api/dns/preference` (`0..3`) com perfil em runtime (`Arc<AtomicU8>`).
+- **Identidade PlayMax-Roku no backend**: User-Agent `PlayMax-Roku-DoH/{versão}` no
+  resolvedor e `PlayMax-Roku/{versão}` no cliente HTTP; detecção Roku reforçada com UA
+  contendo `roku` ou `platform`/`app_id` contendo `roku`.
+- **Telemetria Roku 8.0.0**: payload Aptabase do app Roku com `Dispositivo: Smart TV/Roku`,
+  `Marca: Roku`, `Sistema: RokuOS`, `Pacote: top.ricardtv.roku`, `Navegador: BrightScript`,
+  `Versão App: 8.0.0` (`app_version`, `platform`, `device_brand`, `os_name`,
+  `device_type`), evitando registros Android/TVMSX (`top.ricardtv.msx`).
+
+### Alterado
+- **Versão 8.0.0**: `VERSION`, `manifest` (`major_version=8`, `minor_version=0`,
+  `build_version=0`), payloads `app_version`/`version_code` (`80000`), telemetria, docs e
+  preview atualizados.
+- **Preview 8.0.0**: sync real de progresso/favoritos (`GET/POST /progress` e `/favorites`),
+  mescla cross-device com recência, DNS persistido + `POST /api/dns/preference`, Home com
+  trilhos, sidebar recolhida, player ao vivo somente Voltar, esportes direto por `canais`,
+  Configurações DNS e fontes de botões arredondados.
+- **Configurações** ganham 5 itens (`settingsList numRows=5`, nova posição/altura) com
+  “Mudar DNS” na quarta posição e “Limpar dados locais” na quinta.
+- **Botões do player** substituem `Rectangle` por `Poster` com PNGs arredondados
+  (`images/btn_<largura>_n.png`/`_f.png`, altura 42, raio 10) garantindo o mesmo
+  arredondamento em todos os controles, inclusive Pausar/Continuar.
+- **Player ao vivo**: somente `↩ Voltar` é exibido; pausa, ±10 s, áudio, legenda e
+  temporadas/episódios ficam ocultos e bloqueados por teclado/remoto (Play/Pause,
+  Esquerda/Direita, Retroceder/Avançar); Cima/Baixo/Info alternam o HUD e `OK`/`Voltar`
+  encerram o canal.
+- **Backend patch** regenerado (`roku_backend.patch`, 11 arquivos, 913 inserções / 30
+  remoções) com validações `git apply --check`, `cargo check` e `cargo test` (20 testes).
+
+### Corrigido
+- **Live controls**: teclas de pausa/seek/áudio/legenda não atuam mais em canais ao vivo
+  (antes alteravam estado ou mostravam toast indevido); foco inicial vai para Voltar e o
+  HUD permanece compacto.
+- **`loadLocalState`**: bug de atribuição encadeada (`parsedPrefs["groupChannels"] = true`
+  e idem `autoFallback`) que forçava preferências ao carregar o registry.
+- **`renderFavorites`**: título “Favoritos” era atribuído duas vezes.
+- **Merge de progresso**: `mergeServerProgress` passa a respeitar `updated_at`/recência
+  (em vez de apenas `t > cur.time`), mantendo o item mais recente entre aparelhos;
+  `onPlayerClosed` solicita `requestProgress()` além de favoritos ao retornar do player.
+- **Esportes**: `openSport` agora resolve `canais[].nome` e `channel_id` antes do fallback
+  por times; `channelPlaysToday` considera as transmissoras do jogo.
+- **Aptabase**: eventos do Roku não são mais enviados/rotulados como Android/TVMSX
+  (`top.ricardtv.msx`); backend força pacote e identidade Roku no `report_device` e
+  `report_error`.
+- **Cantos arredondados**: botão Pausar/Continuar e demais controles do player agora usam
+  sprites arredondados idênticos (antes o fundo era `Rectangle` sem borda arredondada).
+
+### Segurança
+- DoH configurável por perfil com fallback seguro ao resolver do sistema; endpoint de
+  preferência aceita apenas perfis `0..3`; sem credenciais embutidas no app ou nos docs.
+- `git apply --check` do patch de backend validado contra cópia limpa de `src/` do
+  `PlayMax_TVMSX`; `PlayMax_TVMSX` original permanece intacto.
+- Nenhum token/segredo exposto no preview, no manifesto ou na documentação.
+
+### 📊 Métricas de Código
+- **Total**: **6631 linhas** de código em **20 arquivos-fonte** (`4016` `.brs` · `144` `.xml` · `2019` `.js` · `276` `.css` · `144` `.html` · `24` `.sh` · `8` `.json`).
+
+[8.0.0]: https://github.com/ricardtech/PlayMax_Roku/releases/tag/v8.0.0
+
 ## [1.1.0] - 25/12/2026
 
 ### Adicionado

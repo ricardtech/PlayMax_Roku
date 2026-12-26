@@ -119,7 +119,7 @@ pub async fn report_device(
         .unwrap_or("");
     let ua = payload.user_agent.as_deref().unwrap_or(header_ua);
 
-    let detected = device_detector::detect_device(payload.platform.as_deref(), ua);
+    let mut detected = device_detector::detect_device(payload.platform.as_deref(), ua);
     let is_roku = detected.os_family.eq_ignore_ascii_case("RokuOS")
         || payload
             .platform
@@ -132,6 +132,15 @@ pub async fn report_device(
             .map(|a| a.to_ascii_lowercase().contains("roku"))
             .unwrap_or(false)
         || ua.to_ascii_lowercase().contains("roku");
+    // O canal nativo PlayMax Roku sempre é identificado como Roku/RokuOS/BrightScript,
+    // mesmo que o User-Agent venha vazio ou personalizado.
+    if is_roku {
+        detected.brand = "Roku".to_string();
+        detected.os_family = "RokuOS".to_string();
+        detected.device_type = "Smart TV".to_string();
+        detected.browser_engine = "BrightScript".to_string();
+        detected.is_smart_tv = true;
+    }
 
     let device_id = payload
         .device_id
@@ -139,10 +148,22 @@ pub async fn report_device(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "SMART-TV".to_string());
 
-    let brand = non_empty(payload.device_brand.as_deref()).unwrap_or_else(|| detected.brand.clone());
-    let os_family = non_empty(payload.os_name.as_deref()).unwrap_or_else(|| detected.os_family.clone());
+    let brand = if is_roku {
+        "Roku".to_string()
+    } else {
+        non_empty(payload.device_brand.as_deref()).unwrap_or_else(|| detected.brand.clone())
+    };
+    let os_family = if is_roku {
+        "RokuOS".to_string()
+    } else {
+        non_empty(payload.os_name.as_deref()).unwrap_or_else(|| detected.os_family.clone())
+    };
     let os_version = non_empty(payload.os_version.as_deref()).or_else(|| detected.os_version.clone());
-    let device_type = non_empty(payload.device_type.as_deref()).unwrap_or_else(|| detected.device_type.clone());
+    let device_type = if is_roku {
+        "Smart TV".to_string()
+    } else {
+        non_empty(payload.device_type.as_deref()).unwrap_or_else(|| detected.device_type.clone())
+    };
     let device_model = non_empty(payload.device_model.as_deref())
         .or_else(|| detected.model_hint.clone())
         .unwrap_or_else(|| format!("{brand} {os_family}"));
@@ -191,11 +212,11 @@ pub async fn report_device(
         "ID de Instalação": device_id,
         "Aplicativo": app_label,
         "Tipo de Aparelho": device_type,
-        "Dispositivo": format!("{brand} {os_family}"),
+        "Dispositivo": if is_roku { "Smart TV/Roku".to_string() } else { format!("{brand} {os_family}") },
         "Marca": brand,
         "Modelo": device_model,
         "Sistema": os_family,
-        "Navegador": if is_roku { "BrightScript/SceneGraph".to_string() } else { detected.browser_engine.clone() },
+        "Navegador": if is_roku { "BrightScript".to_string() } else { detected.browser_engine.clone() },
         "Pacote": package_name,
         "Conexão": payload.connection_type.as_deref().unwrap_or("Web / Smart TV"),
         "IP": client_ip,
@@ -304,6 +325,11 @@ pub struct ErrorTelemetryPayload {
     pub stack_trace: Option<String>,
     pub channel_or_title: Option<String>,
     pub stream_url: Option<String>,
+    pub platform: Option<String>,
+    pub app_version: Option<String>,
+    pub device_brand: Option<String>,
+    pub os_name: Option<String>,
+    pub device_type: Option<String>,
 }
 
 /// Recebe erros detalhados do WebApp/Player e envia para a página "Erros e Falhas" do Aptabase (`/api/v0/error`).
@@ -316,9 +342,21 @@ pub async fn report_error(
         .get("user-agent")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let detected = device_detector::detect_device(None, ua);
+    let mut detected = device_detector::detect_device(payload.platform.as_deref(), ua);
     let is_roku = detected.os_family.eq_ignore_ascii_case("RokuOS")
+        || payload
+            .platform
+            .as_deref()
+            .map(|p| p.to_ascii_lowercase().contains("roku"))
+            .unwrap_or(false)
         || ua.to_ascii_lowercase().contains("roku");
+    if is_roku {
+        detected.brand = "Roku".to_string();
+        detected.os_family = "RokuOS".to_string();
+        detected.device_type = "Smart TV".to_string();
+        detected.browser_engine = "BrightScript".to_string();
+        detected.is_smart_tv = true;
+    }
     let device_id = payload
         .device_id
         .clone()
@@ -331,19 +369,42 @@ pub async fn report_error(
 
     let auth_session = state.auth_cache.get(&device_id).await;
     let client_ip = aptabase::extract_client_ip(&headers);
+    let err_brand = if is_roku {
+        "Roku".to_string()
+    } else {
+        non_empty(payload.device_brand.as_deref()).unwrap_or_else(|| detected.brand.clone())
+    };
+    let err_os = if is_roku {
+        "RokuOS".to_string()
+    } else {
+        non_empty(payload.os_name.as_deref()).unwrap_or_else(|| detected.os_family.clone())
+    };
+    let err_device_type = if is_roku {
+        "Smart TV".to_string()
+    } else {
+        non_empty(payload.device_type.as_deref()).unwrap_or_else(|| detected.device_type.clone())
+    };
+    let err_version = if is_roku {
+        non_empty(payload.app_version.as_deref())
+            .unwrap_or_else(|| crate::config::APP_VERSION.to_string())
+    } else {
+        crate::config::app_version_label()
+    };
     let mut err_props = json!({
         "Código do Dispositivo": device_id,
         "ID de Instalação": device_id,
-        "Tipo de Aparelho": detected.device_type,
-        "Dispositivo": format!("{} {}", detected.brand, detected.os_family),
+        "Tipo de Aparelho": err_device_type,
+        "Dispositivo": if is_roku { "Smart TV/Roku".to_string() } else { format!("{err_brand} {err_os}") },
+        "Marca": err_brand,
         "Modelo": model,
-        "Navegador": if is_roku { "BrightScript/SceneGraph".to_string() } else { detected.browser_engine.clone() },
+        "Sistema": err_os,
+        "Navegador": if is_roku { "BrightScript".to_string() } else { detected.browser_engine.clone() },
         "Aplicativo": if is_roku { "PlayMax Roku" } else { "PlayMax TVMSX" },
         "Pacote": if is_roku { "top.ricardtv.roku" } else { "top.ricardtv.msx" },
         "Mídia": payload.channel_or_title,
         "URL": payload.stream_url,
         "IP": client_ip,
-        "Versão App": crate::config::app_version_label()
+        "Versão App": err_version
     });
     if let Some(auth) = &auth_session {
         if !auth.username.trim().is_empty() {

@@ -1,4 +1,4 @@
-/* Play Max Roku — preview 1.1.0 (tema v7 preto/dourado, sem vazamentos técnicos) */
+/* Play Max Roku — preview 8.0.0 (tema v7 preto/dourado, sem vazamentos técnicos) */
 :root{
   --bg:#000000; --panel:#0d0d0d; --panel2:#141414; --card:#212121; --line:#2a2a2a;
   --gold:#e5a00d; --gold2:#c48800; --txt:#ffffff; --muted:#aaaaaa;
@@ -255,3 +255,22 @@ button{color:inherit}
 
 @media (max-width:1100px){.remote-wrap{display:none}.tv{width:100%}.tv-inner{font-size:11px}}
 @media (max-width:720px){.tv-wrap{padding:8px}.quick-grid{grid-template-columns:repeat(2,1fr)}.split,.split3{grid-template-columns:1fr;height:auto}.sports-grid{grid-template-columns:1fr}}
+
+
+/* ===== v8.0.0 — Home com trilhos, sidebar auto-recolhida, player live e esportes ===== */
+.tv-inner.compact .sidebar{display:none}
+.welcome.compact-welcome{padding:14px 20px;grid-template-columns:1fr auto}
+.welcome.compact-welcome .welcome-logo{width:74px;height:74px}
+.welcome.compact-welcome h1{font-size:1.42em}
+.home-row{flex-wrap:nowrap;overflow-x:auto;padding-bottom:8px}
+.home-row .card.poster{width:15.2%;min-width:118px}
+.home-row .card.land{width:24%;min-width:190px}
+.view .sec-head{margin:12px 0 6px}
+.view .sec-head h2{font-size:.95em;color:#fff}
+.game-bc{font-size:.68em;color:var(--gold);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbtn{border-radius:10px}
+.player.live-mode .pbtn:not(.back),
+.player.live-mode .seek-row{display:none}
+.player.live-mode .player-controls{justify-content:flex-end}
+.player.live-mode .player-bottom{padding:8px 12px}
+.player.live-mode .pbtn.back{margin-left:0}

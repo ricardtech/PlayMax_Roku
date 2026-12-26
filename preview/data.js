@@ -1,9 +1,10 @@
 /* Play Max Roku — dados demo com os mesmos contratos do backend PlayMax_TVMSX */
 window.PM_CONFIG = {
   appName: "Play Max",
-  version: "1.1.0",
-  build: 1,
+  version: "8.0.0",
+  build: 0,
   apiBase: "https://painel.ricardtv.top/api/v2",
+  backendBase: "https://pmtv.top",
   painelUrl: "https://painel.ricardtv.top",
   packageName: "top.ricardtv.roku",
   proxyPath: "/proxy/stream",
@@ -97,10 +98,15 @@ window.PM_DATA = {
     ]}
   ],
   games: [
-    { id: "g1", home: "Palmeiras", away: "Flamengo", competition: "Brasileirão · Rodada 34", time: "16:00", status: "AO VIVO", channel_id: "120" },
-    { id: "g2", home: "Corinthians", away: "São Paulo", competition: "Brasileirão · Rodada 34", time: "18:30", status: "HOJE", channel_id: "123" },
-    { id: "g3", home: "Real Madrid", away: "Barcelona", competition: "La Liga", time: "21:00", status: "HOJE", channel_id: "121" },
-    { id: "g4", home: "Brasil", away: "Argentina", competition: "Eliminatórias", time: "21:30", status: "HOJE", channel_id: "122" }
+    { id: "g1", time1: "Palmeiras", time2: "Flamengo", competicao: "Brasileirão · Rodada 34", horario: "16:00", status: "AO VIVO", placar_time1: "1", placar_time2: "0", canais: [{ nome: "ESPN Brasil", img_url: "" }] },
+    { id: "g2", time1: "Corinthians", time2: "São Paulo", competicao: "Brasileirão · Rodada 34", horario: "18:30", status: "HOJE", placar_time1: "", placar_time2: "", canais: [{ nome: "Premiere FC", img_url: "" }] },
+    { id: "g3", time1: "Real Madrid", time2: "Barcelona", competicao: "La Liga", horario: "21:00", status: "HOJE", placar_time1: "", placar_time2: "", canais: [{ nome: "SporTV", img_url: "" }] },
+    { id: "g4", time1: "Brasil", time2: "Argentina", competicao: "Eliminatórias", horario: "21:30", status: "HOJE", placar_time1: "", placar_time2: "", canais: [{ nome: "CazéTV", img_url: "" }] }
+  ],
+  /* Itens assistidos em outro aparelho da mesma conta (simula GET /progress do Painel v2). */
+  cross_device_progress: [
+    { stream_type: "movie", stream_id: "5003", title: "A Última Estação", current_time: 1320, duration: 5400, completed: false, updated_at: "2026-12-24T21:40:00Z" },
+    { stream_type: "series", series_id: "7001", stream_id: "7102", season_num: 1, episode_num: 2, title: "Sinal Fechado", current_time: 1640, duration: 2760, completed: false, updated_at: "2026-12-24T22:10:00Z" }
   ],
   epg: {
     "101": [

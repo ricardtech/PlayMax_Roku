@@ -1,6 +1,6 @@
 # Documentação Técnica Completa — Play Max Roku
 
-> Versão **1.1.0** · Roku OS **9.4+** · BrightScript + SceneGraph · Backend **PlayMax_TVMSX**
+> Versão **8.0.0** · Roku OS **9.4+** · BrightScript + SceneGraph · Backend **PlayMax_TVMSX**
 > Atualizado em **25/12/2026**.
 
 Este documento é autossuficiente e descreve integralmente o projeto: arquitetura, arquivos,
@@ -30,8 +30,9 @@ Requisitos funcionais entregues:
 - Último canal marcado (`ATUAL ·`), movido ao topo e aberto com um OK.
 - HUD compacto no player com qualidade (`FHD`/`HD`/`SD`) e tráfego (`Mbps`) em tempo real,
   sem gráficos técnicos ou vazamentos visuais ao cliente.
-- Controles reais no player: Pausar/Iniciar primeiro, ±10 s, Temporadas/Episódios, Áudio,
-  Legenda e Voltar por último.
+- Controles reais no player (VOD): Pausar/Iniciar primeiro (sprites PNG arredondados),
+  ±10 s, Temporadas/Episódios, Áudio, Legenda e `↩ Voltar` por último. Em TV ao vivo
+  somente `↩ Voltar` é exibido e as teclas de pausa/seek/áudio/legenda ficam bloqueadas.
 - Experiência de cliente final limpa (sem endpoints, telemetria, proxy, backend, logs,
   versões técnicas, status de sync ou código de dispositivo em nenhuma tela).
 - Ativação limpa com MAC e orientação de foto do MAC via WhatsApp (sem número, QR ou código).
@@ -41,10 +42,22 @@ Requisitos funcionais entregues:
 - Progresso salvo ao abrir (~1 s), a cada 15 s, ao pausar, ao buscar e ao sair.
 - Telemetria Aptabase via backend com detecção do Roku, eventos PT-BR capitalizados e
   diagnóstico de bloqueio CDN/Cloudflare em PT-BR.
-- DoH/DNS Anti-Bloqueio no backend (Cloudflare padrão, Google, OpenDNS, provedor; IPv6→IPv4).
+- DoH/DNS Anti-Bloqueio no backend **dual-stack IPv4 + IPv6** (consulta `AAAA` e `A` em
+  paralelo; perfis `0` Cloudflare, `1` Google, `2` OpenDNS, `3` provedor/sistema),
+  configurável em Configurações → **Mudar DNS** e sincronizado em
+  `POST /api/dns/preference`; identidade `PlayMax-Roku` (UA/telemetria).
+- Home com trilhos **Continuar assistindo**, **Filmes recentes**, **Séries recentes** e
+  **Esportes hoje**; sidebar auto-recolhida em TV ao Vivo, Filmes e Séries (Voltar reexibe).
+- Histórico cross-device unificado: itens assistidos em outro aparelho/app da mesma conta
+  aparecem em Histórico e em **Continuar assistindo** (Filmes/Séries), retomando no ponto
+  exato salvo.
+- Esportes: clicar em um jogo abre diretamente o canal transmissor (mapeamento de
+  `canais[].nome` da API `apifut.ricardtv.top`, fallback por `channel_id`/times).
+- Telemetria Aptabase com identidade Roku 8.0.0 (`Dispositivo: Smart TV/Roku`,
+  `Marca: Roku`, `Sistema: RokuOS`, `Pacote: top.ricardtv.roku`, `Navegador: BrightScript`).
 - Funciona sem domínio próprio, com overrides `api_base` (Painel v2) e `backend_base`.
 - Preview web navegável para testes antes de hardware Roku.
-- Versionamento `1.1.0` (`manifest`, `VERSION`, `CHANGELOG.md`) e releases triplas.
+- Versionamento `8.0.0` (`manifest`, `VERSION`, `CHANGELOG.md`) e releases triplas.
 
 Requisitos de plataforma:
 
@@ -75,7 +88,7 @@ Requisitos de plataforma:
 ┌──────────────────────────── PlayMax_TVMSX (backend existente) ───────────────────────────┐
 │ /api/app/bootstrap · catalogs live/vod/series/sports · epg · vod-info · series-info      │
 │ /api/telemetry/device · /api/telemetry/error · /proxy/stream · /api/traffic              │
-│ /api/dns/resolve (DoH) · reqwest com DohResolver (perfis 0..3)                           │
+│ /api/dns/resolve · /api/dns/preference · reqwest com DohResolver (perfis 0..3, runtime)   │
 │ device_detector → RokuOS/Smart TV (patch) · painel_client → Painel v2 (patch)            │
 │ telemetry.rs → Aptabase (patch)                                                          │
 └───────────────────────────────────────────┬──────────────────────────────────────────────┘
@@ -104,7 +117,7 @@ Requisitos de plataforma:
 ```text
 PlayMax_Roku/
 ├── manifest                         # Manifesto Roku
-├── VERSION                          # 1.1.0
+├── VERSION                          # 8.0.0
 ├── CHANGELOG.md                     # Keep a Changelog + métricas de código
 ├── README.md                        # Guia rápido + respostas técnicas + publicação
 ├── DOCUMENTACAO_COMPLETA.md         # Este documento
@@ -131,6 +144,7 @@ PlayMax_Roku/
 │   ├── splash_sd.png                # 720×480 RGBA transparente
 │   ├── logo.png                     # 1173×640 RGBA (logo horizontal)
 │   ├── logo_square.png              # 512×512 RGBA
+│   ├── btn_<w>_{n,f}.png            # sprites arredondados dos botões (100/136/150/190/216 px)
 │   └── Logo_Com_Fundo.png           # 1344×736 RGB opaco (#09101a)
 ├── preview/
 │   ├── index.html · styles.css · data.js · core.js · app.js
@@ -154,7 +168,7 @@ PlayMax_Roku/
 | Campo | Valor | Observação |
 | :--- | :--- | :--- |
 | `title` | `Play Max` | Nome exibido na TV e na loja |
-| `major_version` / `minor_version` / `build_version` | `1` / `1` / `0` | `build_version` deve crescer a cada upload |
+| `major_version` / `minor_version` / `build_version` | `8` / `0` / `0` | `build_version` deve crescer a cada upload |
 | `mm_icon_focus_fhd` / `hd` | `pkg:/images/channel_icon_focus_*.png` | 540×405 / 290×218, opacos |
 | `mm_icon_side_fhd` / `hd` | `pkg:/images/channel_icon_side_*.png` | 459×259 / 246×140, opacos |
 | `splash_screen_fhd` / `hd` / `sd` | `pkg:/images/splash_*.png` | PNG RGBA transparente |
@@ -179,6 +193,10 @@ PlayMax_Roku/
   (512×512, RGBA) para UI e ícones.
 - **Bug corrigido no preview:** a regra `.player .stage img` forçava `82px × 82px`,
   esticando o logo. Agora usa `height:74px; width:auto; max-width:240px; object-fit:contain`.
+- **Botões do player (8.0.0):** os fundos dos 7 controles deixaram de ser `Rectangle` e
+  passaram a ser `Poster` com PNGs arredondados `images/btn_<largura>_{n,f}.png`
+  (larguras 100, 136, 150, 190, 216 px; altura 42 px; raio 10 px; estado normal e foco),
+  gerados com Pillow, garantindo o mesmo arredondamento em Pausar/Continuar e nos demais.
 
 ---
 
@@ -194,12 +212,18 @@ PlayMax_Roku/
 ### 5.2 `source/config.brs`
 
 - `PMConfig()` retorna a configuração central:
-  - `appName="Play Max"`, `version="1.1.0"`, `build=1`
+  - `appName="Play Max"`, `version="8.0.0"`, `versionCode=80000`, `build=0`
   - `apiBase="https://painel.ricardtv.top/api/v2"` (sobrescrito por `registry.Read("api_base")`)
   - `painelUrl="https://painel.ricardtv.top"`
   - `backendBase="https://pmtv.top"` (sobrescrito por `registry.Read("backend_base")`)
   - `packageName="top.ricardtv.roku"`, `registrySection="PlayMaxRoku"`, `proxyPath="/proxy/stream"`
+  - `dnsProfile="0"` (lido/validado pelo registry via `PMDnsNormalize`)
   - `aptabaseApp` foi removido do app (chave/telemetria ficam no backend).
+- Helpers de DNS no mesmo arquivo:
+  - `PMDnsProfiles()` → `[{id:"0",name:"Cloudflare DoH",...},{id:"1",name:"Google DoH"},{id:"2",name:"OpenDNS DoH"},{id:"3",name:"Provedor (Sistema)"}]`;
+  - `PMDnsNormalize(v)` → normaliza para `"0".."3"` (inválido ⇒ `"0"`);
+  - `PMDnsProfileName(id)` → nome amigável do provedor;
+  - `PMDnsProfileLabel(id)` → `"<provedor> (perfil <id>)"`.
 
 ### 5.3 `source/utils.brs`
 
@@ -219,6 +243,8 @@ PlayMax_Roku/
 | `PMMakeContentNode()` | Cria `ContentNode` |
 | `PMSetListItems(listNode, labels, ids)` | Popula `LabelList` com `ContentNode.title` |
 | `PMMbpsFromStreamInfo(streamInfo, fallback)` | Extrai `measuredBitrate`/`streamBitrate` (fallback) e converte para kbps |
+| `PMNowEpoch()` | Retorna o instante atual em segundos epoch via `roDateTime.AsSeconds()` (0 em falha) |
+| `PMParseTimestamp(v)` | Converte epoch numérico/ISO-8601 em segundos epoch (usado no merge de progresso cross-device) |
 
 ### 5.4 `source/device.brs`
 
@@ -236,7 +262,7 @@ PlayMax_Roku/
 - `PMGetDeviceProfile(cfg, identity)`: coleta `GetVersion()` (major/minor/build),
   `GetModel()`, `GetModelDisplayName()`, `GetDisplayType()`, `GetCurrentLocale()`,
   `GetConnectionInfo()` (`type`, `ssid`/`name`, `ip`, `gateway`), país derivado do locale,
-  e monta User-Agent `Roku/DVP-<osVersion> (PlayMax Roku 1.1.0)`.
+  e monta User-Agent `Roku/DVP-<osVersion> (PlayMax Roku 8.0.0)`.
 - `PMDeviceSummary(device)`: texto `Modelo · RokuOS x.y.z · Tipo`.
 
 **Persistência da identidade:** o MAC não depende de IP, SSID ou User-Agent; sobrevive a
@@ -246,7 +272,7 @@ de aparelho.
 ### 5.5 `source/api.brs`
 
 - `PMApiHeaders(cfg, device)`: `Accept`, `Content-Type`, `User-Agent` Roku, `X-Client:
-  PlayMax-Roku/1.1.0`, `X-Platform: Roku`, `X-Device-Type: Smart TV`, `X-Device-Id: <mac>`,
+  PlayMax-Roku/8.0.0`, `X-Platform: Roku`, `X-Device-Type: Smart TV`, `X-Device-Id: <mac>`,
   `X-Device-Code: <mac>`.
 - `PMQueueApi(owner, callback, request)`: cria nó `ApiTask`, anexa ao `owner`, registra
   `observeField("response", callback)` e inicia `control = "RUN"`.
@@ -262,7 +288,9 @@ de aparelho.
   Clientes`, `Cliente Bloqueado/Inativo no Gestor de Clientes`, `Timeout no CDN Proxy`,
   `Bloqueado pelo CDN Proxy (403)`) e envio do evento `Acesso Bloqueado pelo CDN Proxy`.
 - `PMTelemetryProps(device, cfg, eventName, eventProps, profileId)`: monta o payload de
-  telemetria (ver §8).
+  telemetria com identidade Roku 8.0.0 (`platform="Roku"`, `app_id="playmax-roku"`,
+  `app_version=cfg.version`, `device_brand="Roku"`, `os_name="RokuOS"`,
+  `device_type="Smart TV"`, `package_name="top.ricardtv.roku"`) (ver §8).
 - `PMSendTelemetry(...)`: `POST {backendBase}/api/telemetry/device` com o payload JSON e
   retorno via callback.
 
@@ -294,13 +322,15 @@ Assim todo callback recebe status, corpo bruto, JSON parseado e o `context` da r
 **Interface:** `config` (AA com `cfg`, `device`, `profileId`), `playItem` (AA), `closed`
 (Boolean), `exitReason` (String).
 
-**Árvore visual 1.1.0:** fundo preto; `Video` 1280×720; logo `pkg:/images/logo.png` 260×142;
+**Árvore visual 8.0.0:** fundo preto; `Video` 1280×720; logo `pkg:/images/logo.png` 260×142;
 `loadingText`; OSD com:
 - `topBar`: título (`videoTitle`), estado (`videoState`), pílula `● AO VIVO` (`liveLabel`)
   e **HUD compacto** `miniHud` (`qNow` = `FHD`/`HD`/`SD`; `tNow` = ex. `9.9 Mbps`);
 - `bottomBar`: tempo (`progressLabel`), dica contextual (`hintLabel`), barra de progresso
   (`progressFill`) e 7 botões `ctrl0..ctrl6` na ordem **Pausar/Iniciar, ⏪ 10s, ⏩ 10s,
-  Temporadas/Episódios, Áudio, Legenda, ↩ Voltar**;
+  Temporadas/Episódios, Áudio, Legenda, ↩ Voltar**. Cada botão é um `Group` com fundo
+  `Poster` `ctrlBg0..ctrlBg6` (`uri` PNG arredondado `btn_<largura>_{n,f}.png`, 42 px de
+  altura, raio 10) e `Label` `ctrlLbl0..ctrlLbl6`; o foco troca o PNG `_n` → `_f`;
 - `episodesPanel`: drawer modal com `episodesTitle` (`Temporadas e episódios · X de Y`),
   `episodesHint` e `episodesText` com 8 episódios visíveis e marcador `▶`;
 - `tickTimer` 1 s.
@@ -309,8 +339,8 @@ Assim todo callback recebe status, corpo bruto, JSON parseado e o `context` da r
 
 | Função | Responsabilidade |
 | :--- | :--- |
-| `init()` | Localiza nós (incluindo `ctrl*`, `ctrlBg*`, `ctrlLbl*`), observa `playItem`/`tickTimer`, estado inicial (HUD visível, foco no controle 0) |
-| `onPlayItem()` | Lê config/device/profile, monta fontes, define `streamFormat` (live⇒HLS; VOD `.m3u8`⇒HLS senão MP4), zera contadores, atualiza título/HUD, inicia timer, envia telemetria de play/progresso inicial e chama `playSource(0)` |
+| `init()` | Localiza nós (incluindo `ctrl*`, `ctrlBg*` como `Poster`, `ctrlLbl*`), observa `playItem`/`tickTimer`, estado inicial (HUD visível, foco no controle 0 em VOD ou 6 em live) |
+| `onPlayItem()` | Lê config/device/profile, monta fontes, define `streamFormat` (live⇒HLS; VOD `.m3u8`⇒HLS senão MP4), zera contadores, atualiza título/HUD, inicia timer, envia telemetria de play/progresso inicial e chama `playSource(0)`; em live fixa `controlIndex = 6` |
 | `buildSources(item)` | Deduplica `item.sources`; fallback `rawUrl` |
 | `qualityToMbps(q)` | 4K≈18.0, FHD≈9.5, HD≈4.8, SD≈1.9 Mbps (fallback do tráfego) |
 | `qualityShort(q)` | Normaliza rótulo para `FHD`/`HD`/`SD` |
@@ -320,10 +350,11 @@ Assim todo callback recebe status, corpo bruto, JSON parseado e o `context` da r
 | `formatMbps(v)` | Formata `X.X Mbps` |
 | `detectCdnCode(errCode, errMsg)` | Extrai 401/403/404/423/451/408/504 para `PMTrackCdnBlock` |
 | `refreshTrackLists()` | Lê `availableAudioTracks`/`availableSubtitleTracks` com fallback amigável (`Português`, `Original`; legenda `Desligada`) |
-| `refreshControls()` | Atualiza rótulos (Pausar↔Iniciar), oculta Temporadas se não houver episódios, destaca o controle focado em dourado |
-| `trackLabel/controlVisible/moveControl` | Navegação circular pelos controles visíveis |
-| `activateCurrent()` | Executa OK no controle focado: play/pause, ±10 s, drawer de episódios, áudio, legenda, fechar |
-| `togglePlay()` | Alterna pausa/início e salva progresso ao pausar |
+| `refreshControls()` | Atualiza rótulos (Pausar↔Iniciar), oculta Temporadas se não houver episódios, aplica `controlBgAsset(idx, focused)` (PNG `_f`/`_n`) via `Poster.uri`, oculta `ctrlGroups[0..5]` em live (somente Voltar visível) |
+| `controlBgAsset(idx, focused)` | Retorna `pkg:/images/btn_<largura>_{f|n}.png` conforme o controle e o foco |
+| `trackLabel/controlVisible/moveControl` | Navegação circular pelos controles visíveis; `controlVisible(idx)` retorna `idx = 6` apenas em live |
+| `activateCurrent()` | Executa OK no controle focado: play/pause, ±10 s, drawer de episódios, áudio, legenda, fechar (guards impedem ações fora de VOD) |
+| `togglePlay()` | Alterna pausa/início e salva progresso ao pausar; retorna imediatamente em live |
 | `cycleAudio()/cycleSubtitle()` | Alterna faixas visualmente e tenta aplicar `video.audioTrack`/`subtitleTrack` com `try/catch` |
 | `findCurrentEpisodeIndex/openEpisodesPanel/closeEpisodesPanel/renderEpisodesPanel` | Gerencia lista de temporadas/episódios vinda de `series-info` |
 | `moveEpisode/selectEpisode` | Navega e reproduz episódio escolhido com progresso salvo ao trocar |
@@ -331,14 +362,14 @@ Assim todo callback recebe status, corpo bruto, JSON parseado e o `context` da r
 | `failPlayback(msg)` | Mensagem amigável, telemetria `Erro de Reprodução` e fechamento em ~4 s |
 | `closePlayer(reason)` | Salva progresso (VOD), para/limpa `Video`, define `exitReason` e `closed=true` |
 | `progressKey()` | `vod:<id>` ou `ep:<series_id>:<season>:<episode_num>` |
-| `saveLocalProgress(pos, dur)` | Persiste JSON no registry (máx. 24 chaves; `completed` se ≥92% ou dur−2) |
+| `saveLocalProgress(pos, dur)` | Persiste JSON no registry (máx. 24 chaves; `completed` se ≥92% ou dur−2; grava `updated` epoch para desempate de recência no merge cross-device) |
 | `sendProgress(force, pos, dur, completed)` | `POST {apiBase}/progress?profile_id=...` no Painel v2 (ms; episódio envia `stream_id=series_id`, `stream_type="series"`, `season_num`, `episode_num`) |
 | `sendPlayTelemetry()` | Eventos PT-BR `Reproduziu Canal`/`Reproduziu Filme`/`Reproduziu Série` |
 | `sendQualityTelemetry(...)` | Evento `Qualidade de Streaming` (bitrate, medido, buffer, playback, duração, underruns) |
 | `sendErrorTelemetry(code, msg)` | Evento `Erro de Reprodução` |
 | `sendTelemetry(name, props)` | Delega para `PMSendTelemetry` (`backendBase/api/telemetry/device`) |
 | `onPlayerApiResponse(ev)` | Remove task; libera `m.saving` |
-| `handleKey(key)` | Drawer: ↑/↓/OK/Back. Player: OK ativa controle; Play/Pause alterna; ←/→ movem foco; Rewind/FastForward ±10 s; ↑/↓/Info alternam OSD; Back/Home fecham |
+| `handleKey(key)` | Drawer: ↑/↓/OK/Back. Player VOD: OK ativa controle; Play/Pause alterna; ←/→ movem foco; Rewind/FastForward ±10 s; ↑/↓/Info alternam OSD; Back/Home fecham. Player live: OK/Back/Home fecham; ↑/↓/Info alternam OSD; Play/Pause, ←/→, Rewind/FastForward bloqueados |
 | `seekRelative(delta)/saveProgress(...)` | Seek de ±10 s (VOD), salva progresso local e remoto |
 
 **Regras do player:**
@@ -347,8 +378,13 @@ Assim todo callback recebe status, corpo bruto, JSON parseado e o `context` da r
   senão MP4; backups/variantes tentados em sequência quando `Video.errorCode <> 0` ou
   `state = "error"` (failover de até 4 tentativas antes de exibir erro).
 - **HUD:** somente qualidade + Mbps; nenhum gráfico/painel técnico é exibido ao cliente.
-- **Controles:** foco inicial no botão Pausar/Iniciar (índice 0), que alterna `⏸ Pausar` ↔
-  `▶ Iniciar`; `↩ Voltar` é sempre o último e fecha o player.
+- **Controles VOD:** foco inicial no botão Pausar/Iniciar (índice 0), que alterna
+  `⏸ Pausar` ↔ `▶ Iniciar`; `↩ Voltar` é sempre o último e fecha o player. Todos os botões
+  usam sprites PNG arredondados (`Poster`), inclusive Pausar/Iniciar.
+- **Controles live:** somente `↩ Voltar` é exibido e focado; pausa, ±10 s, áudio, legenda e
+  Temporadas/Episódios ficam ocultos e bloqueados em `handleKey`/`togglePlay`/`seekRelative`/
+  `cycleAudio`/`cycleSubtitle`/`openEpisodesPanel`; `↑/↓/Info` alternam o HUD; `OK`/`Voltar`/
+  `Home` encerram o canal.
 - **Underruns:** incrementa ao entrar em `buffering` e envia `Instabilidade no Canal`.
 - **Bloqueio CDN:** ao detectar 401/403/404/423/451/408/504, envia
   `Acesso Bloqueado pelo CDN Proxy` via `PMTrackCdnBlock` (motivo PT-BR); se houver backup,
@@ -362,18 +398,23 @@ Assim todo callback recebe status, corpo bruto, JSON parseado e o `context` da r
 ### 6.3 `MainScene` (`components/MainScene.xml` / `.brs`)
 
 **Camadas:** sidebar (230 px, exibe logo, menu, e no rodapé apenas versão + MAC),
-topbar (título + relógio), `homeGroup` (saudação/validade/atalhos), `catalogGroup`
-(`catList`, `itemList`, `detailLabel`), `activationGroup` (`actLogo`, `actTitle`, `actMac`,
-`actStatus`, `actSteps`), `searchGroup` (`TextEditBox` + resultados), `settingsGroup`
-(`settingsLeft`, `settingsRight`, `settingsList`), `playerView`, `pollTimer` (8 s).
+topbar (`topBarBg`, `topBarLine`, `topTitle`, `topClock`), `homeGroup` (saudação/validade +
+trilhos), `catalogGroup` (`catTitle`, `catSub`, `catList`, `itemList`, `posterGrid`,
+`detailLabel`), `activationGroup` (`actLogo`, `actTitle`, `actMac`, `actStatus`, `actSteps`),
+`searchGroup` (`TextEditBox` + resultados), `settingsGroup` (`settingsLeft`,
+`settingsRight`, `settingsList` com 5 linhas), `playerView`, `pollTimer` (8 s).
 
 **Estado principal:** `cfg`, `identity`, `device`, `profileId`, `expiresAt`,
 `accountStatus`, `authenticated`, `activationPending`, `appVersion`, `appVersionCode`,
-`prefs`, `bootstrap`, `page`, `focusArea`, catálogos/listas, `favorites`, `progressMap`,
-`epgCache`, `lastChannelId`, `watchedLive`, `telemetrySent`, `seriesDetail`,
-`seriesEpisodes`, `seriesView`.
+`prefs`, `bootstrap`, `page`, `focusArea`, `sidebarCollapsed`, catálogos/listas,
+`favorites`, `progressMap`, `epgCache`, `lastChannelId`, `watchedLive`, `telemetrySent`,
+`seriesDetail`, `seriesEpisodes`, `seriesView`.
 
-**Bootstrap e autenticação (1.1.0):**
+**Estado principal 8.0.0:** `sidebarCollapsed` (auto-recolhimento) e `cfg.dnsProfile`
+(perfil DNS persistido no registry). `init()` grava `appVersion="8.0.0"`/`appVersionCode=80000`
+e carrega `dns_profile` via `PMConfig()`.
+
+**Bootstrap e autenticação (8.0.0):**
 
 | Função | Responsabilidade |
 | :--- | :--- |
@@ -399,37 +440,60 @@ topbar (título + relógio), `homeGroup` (saudação/validade/atalhos), `catalog
 - `requestProgress()` / `onProgressResponse` / `mergeServerProgress`: `GET {apiBase}/progress?profile_id=`
   (envelope `data`; ms→s quando necessário; séries por episódio).
 - `rememberChannel(id)`: último canal + até 20 assistidos no registry.
-- `loadLocalState()`/`reloadLocalProgress()`/`savePrefs()`: registry local.
+- `loadLocalState()`: lê `progress`, `watched_live`, `last_channel`, `prefs`, `dns_profile`; bug de atribuição encadeada corrigido (não força `groupChannels`/`autoFallback` para `true`).
+- `reloadLocalProgress()`: recarrega `progress` do registry e chama `persistProgressMap()` para reconciliar memória local.
+- `persistProgressMap()`: grava `progressMap` no registry mantendo até 24 chaves mais recentes (`updated`).
+- `mergeServerProgress(d)`: mescla `GET /progress` com o local usando recência (`progressUpdatedRaw`/`updated_at`/`updated`), preservando o item mais novo entre aparelhos.
+- `savePrefs()`: persiste `prefs` (`groupChannels`, `preferredQuality`, `autoFallback`) no registry.
 
 **Renderizadores (limpos, sem vazamentos técnicos):**
 
 | Página | Função | Conteúdo exibido ao cliente |
 | :--- | :--- | :--- |
-| Início | `renderHome` | “Olá, <usuário>”; “Plano <status> · válido até DD/MM/AAAA · Escolha uma opção para começar.”; 8 atalhos sem ícones problemáticos: TV ao Vivo, Filmes, Séries, Esportes, Favoritos, Histórico, Buscar, Configurações (com subtítulo curto). Sem cards/rails inventados, sem MAC, sem contadores técnicos |
-| TV ao Vivo | `renderLive` | Categorias Todos/Jogos do Dia/Assistidos/Favoritos + categorias Xtream; último canal no topo com `ATUAL ·`; qualidade/`FAV`; EPG sob demanda |
-| Filmes | `renderVod` | Todos/Favoritos + categorias; ano, qualidade, `%`, `FAV`; sinopse |
-| Séries | `renderSeries`/`renderEpisodes` | Lista por categoria; OK carrega `series-info` e mostra episódios |
-| Esportes | `renderSports` | Jogos do dia; OK busca canal pelo nome do time |
+| Início | `renderHome` | “Olá, <usuário>” e “Plano <status> · válido até DD/MM/AAAA”; trilhos **Continuar assistindo** (retomada por `progressMap`, inclusive itens cross-device), **Filmes recentes** (`recentCatalogList`/`homeVodLabel`), **Séries recentes** (`homeSeriesLabel` com último episódio assistido) e **Esportes hoje**. Os 8 cards de atalho foram removidos (o menu lateral cobre a navegação). OK em um card abre filme/série/episódio/canal esportivo direto |
+| TV ao Vivo | `renderLive` | Categorias Todos/Jogos do Dia/Assistidos/Favoritos + categorias Xtream; último canal no topo com `ATUAL ·`; qualidade/`FAV`; EPG sob demanda; sidebar auto-recolhida (Voltar reexibe) |
+| Filmes | `renderVod` | Todos/**Continuar assistindo**/Favoritos + categorias; ano, qualidade, `%` de progresso, `FAV`; sinopse; sidebar auto-recolhida |
+| Séries | `renderSeries`/`renderEpisodes` | Todos/**Continuar assistindo**/Favoritos + categorias; OK carrega `series-info` e mostra episódios; na categoria histórico abre direto o último episódio no ponto salvo; sidebar auto-recolhida |
+| Esportes | `renderSports` | Jogos do dia com transmissoras (`canais[].nome`); OK abre **diretamente o canal transmissor** (`findChannelByName` → `channel_id` → times) |
 | Favoritos | `renderFavorites` | Canais, filmes e séries favoritos; “Seus favoritos ficam salvos na sua conta.” |
-| Histórico | `renderHistory` | Último canal e títulos com progresso formatado (`MM:SS / MM:SS`); “Seu histórico e progresso ficam salvos automaticamente.” |
+| Histórico | `renderHistory` | Construído por `buildHistoryEntries` a partir de `progressMap` (local + `GET /progress` remoto, cross-device): último canal + filmes/episódios/séries com barra e tempo (`MM:SS / MM:SS`, `%`); itens vistos em outro app sem correspondência local aparecem como indisponíveis neste aparelho; OK retoma no ponto exato |
 | Buscar | `renderSearch`/`renderSearchResults` | Filtra canais, filmes e séries (até 40) |
-| Configurações | `renderSettings` | **Conta** (Usuário, Status, Válido até em DD/MM/AAAA); **Preferências** (agrupamento, qualidade preferida, troca automática, contadores de favoritos/histórico); **Aplicativo** (versão, MAC); ações: alternar preferências e “Limpar dados locais”. Sem diagnóstico/endpoints/UA/IP/gateway/Aptabase |
+| Configurações | `renderSettings` | **Conta** (Usuário, Status, Válido até em DD/MM/AAAA); **Preferências** (agrupamento, qualidade preferida, troca automática, contadores); **DNS Anti-Bloqueio** (perfil atual `PMDnsProfileLabel`, provedor `PMDnsProfileName`, resolução `IPv4 + IPv6 (dual-stack)` e botão **Mudar DNS**); **Aplicativo** (versão `v8.0.0`, MAC); ações em `onSettingsSelected` (5 itens em `settingsList`): alternar preferências, `cycleDnsProfile`, limpar dados. Sem diagnóstico/endpoints/UA/IP/gateway/Aptabase |
 
 **Detalhes e abertura:**
 
 - `onItemFocused`/`updateDetailForFocused`, `showChannelDetail` + `epgText`/`onEpgResponse`
   (`backendBase/api/app/epg`), `showVodDetail`, `showSeriesDetail`,
-  `seriesInfoText`, `showEpisodeDetail`, `showSportDetail`, `showHistoryDetail`.
+  `seriesInfoText`, `showEpisodeDetail`, `showSportDetail` (exibe transmissoras),
+  `showHistoryDetail`.
 - Textos sem “variantes/backups”, sem “HLS forçado via /proxy/stream”, sem “Painel/DNS”;
   VOD apenas “Pressione OK para assistir.”.
 - `openChannel`/`buildLiveItem`, `openVod`, `openSeries` → `onSeriesInfoResponse`
-  (`backendBase/api/app/series-info`), `openEpisode`, `openSport`, `openHistoryEntry`,
-  `openEntry`, `onHomeSelected`, `onSearchSelected`.
+  (`backendBase/api/app/series-info`), `openEpisode`, `openSport` (resolve `canais`/`channel_id`/
+  times via `gameBroadcasterNames`/`findChannelByName`/`normChannelName`), `openHistoryEntry`
+  (`vod_missing` quando o título remoto não existe no catálogo local), `openEntry`,
+  `onHomeSelected`, `onSearchSelected`.
+- `findChannel`/`findVod`/`findSeries` (busca por id), `latestEpisodeEntryForSeries`,
+  `progressUpdatedRaw` (normaliza `updated_at`/`updated` epoch/ISO via `PMParseTimestamp`).
 - `launchPlayer(item)` / `onPlayerClosed`: abre `PlayerView`, recarrega registry, favoritos,
-  progresso e página ao fechar.
-- `onSettingsSelected`: alterna `groupChannels`/`preferredQuality` (FHD→SD→HD)/`autoFallback`,
-  salva `prefs` no registry ou limpa `progress`/`watched_live`. Sem telemetria de
-  diagnóstico técnico e sem acesso a campos removidos.
+  `requestProgress()` (merge cross-device) e página ao fechar.
+- `onSettingsSelected`: alterna `groupChannels`/`preferredQuality` (FHD→SD→HD)/`autoFallback`
+  (salvos em `prefs`), executa `cycleDnsProfile` no item “Mudar DNS” ou limpa
+  `progress`/`watched_live`. Sem telemetria de diagnóstico técnico e sem acesso a campos
+  removidos.
+- `cycleDnsProfile()` / `syncDnsPreference()` / `onDnsPreferenceResponse`: alterna
+  `0→1→2→3→0`, grava `dns_profile` no registry, atualiza `cfg.dnsProfile` e envia
+  `POST {backendBase}/api/dns/preference` com `{ device_id: mac, profile }`.
+
+**Sidebar auto-recolhida (8.0.0):**
+
+- `showPage(page, focusMainFlag)` define `sidebarCollapsed = true` para `live`, `vod` e
+  `series`; `setSidebarCollapsed(collapsed)` oculta `sideBg`/`sideLine`/`sideLogo`/`sidebar`/
+  `sideVer`/`sideMac` e desloca `topBarBg`/`topBarLine`/`topTitle`/`topClock`/`catTitle`/
+  `catSub`/`catList`/`itemList`/`posterGrid`/`detailLabel` para ocupar a largura total.
+- `focusSidebar()` expande a sidebar antes de focar; `goBack`/`Back` em tela recolhida
+  reexibe o menu e foca o item ativo. Em `home`, `sports`, `history`, `favorites`,
+  `search`, `settings` a sidebar permanece visível.
 
 **Foco e teclado:** `onKeyEvent` encaminha ao player quando visível; `*`/`info`/`options`
 favorita/desfavorita; Back navega episódios → sidebar → Home; D-pad gerencia
@@ -447,7 +511,7 @@ O app usa **duas bases** configuráveis (overrides no registry `api_base` e `bac
   catálogos, catálogos, EPG, series-info, telemetria, proxy de mídia e DoH.
 
 Todas as chamadas levam headers `X-Device-Id` (MAC), `X-Device-Type: Smart TV`,
-`User-Agent: Roku/DVP-...` e `X-Client: PlayMax-Roku/1.1.0`.
+`User-Agent: Roku/DVP-...` e `X-Client: PlayMax-Roku/8.0.0`.
 
 ### 7.1 Painel Unificado v2
 
@@ -457,14 +521,14 @@ Todas as chamadas levam headers `X-Device-Id` (MAC), `X-Device-Type: Smart TV`,
 | POST | `/auth` | Autentica o Roku pelo MAC | Body `{ mac, device_code, device_id, device_type:"Smart TV", device_model, device_brand:"Roku", os_family:"RokuOS", app_name:"Play Max", app_version, version_code, platform:"Roku", package_name:"top.ricardtv.roku" }`. Pending: `{ authenticated:false, is_pending:true, status:"pending", device_key, package_name, error, support_whatsapp, qr_code_url, renewal_link }`. Autenticado: `authenticated:true`, usuário em `username`/`user`/`urls[0]`, validade em `expires_at`/`expire_date`/… |
 | GET | `/favorites?profile_id=` | Sincroniza favoritos | `{ data:{ all_ids:[], items:[], live:[], movie:[], series:[] }, status:"success" }` |
 | POST | `/favorites?profile_id=` | Favoritar/desfavoritar | `{ profile_id, stream_id, stream_type:"live"|"movie"|"series", is_favorite:true|false }` |
-| GET | `/progress?profile_id=` | Sincroniza histórico/progresso | `{ data:[{ stream_type, stream_id, series_id, season_num, episode_num, current_time, duration, completed }], status:"success" }` |
-| POST | `/progress?profile_id=` | Salva progresso (ms) | `{ profile_id, stream_id, series_id, stream_type:"movie"|"series"|"live", season_num, episode_num, current_time, duration, completed, device:"Play Max Roku" }` |
+| GET | `/progress?profile_id=` | Sincroniza histórico/progresso (inclusive de outros aparelhos/apps da conta) | `{ data:[{ stream_type, stream_id, series_id, season_num, episode_num, current_time, duration, completed, updated_at }], status:"success" }`; o app mescla por recência (`progressUpdatedRaw`) |
+| POST | `/progress?profile_id=` | Salva progresso (ms) | `{ profile_id, stream_id, series_id, stream_type:"movie"|"series"|"live", season_num, episode_num, current_time, duration, completed, device:"Play Max Roku" }`; no app 8.0.0 inclui versão/timestamp quando disponível |
 
 ### 7.2 Backend PlayMax_TVMSX
 
 | Método | Rota | Uso no canal | Resposta esperada |
 | :--- | :--- | :--- | :--- |
-| GET | `/api/app/bootstrap?device_id=` | Catálogos completos após autenticação | `{ live_categories, channels, vod_categories, vods, series_categories, series, games, activation{...} }` |
+| GET | `/api/app/bootstrap?device_id=` | Catálogos completos após autenticação | `{ live_categories, channels, vod_categories, vods, series_categories, series, games:[{ id, time1, time2, competicao, horario, canais:[{nome,img_url}], ... }], activation{...} }` |
 | GET | `/api/app/catalog/live?device_id=` | Carga lazy TV ao Vivo | `{ live_categories:[{id,name}], channels:[ChannelItem] }` |
 | GET | `/api/app/catalog/vod?device_id=` | Carga lazy Filmes | `{ vod_categories, vods:[VodItem] }` |
 | GET | `/api/app/catalog/series?device_id=` | Carga lazy Séries | `{ series_categories, series:[SeriesItem] }` |
@@ -473,8 +537,10 @@ Todas as chamadas levam headers `X-Device-Id` (MAC), `X-Device-Type: Smart TV`,
 | GET | `/api/app/series-info?id=&device_id=` | Temporadas e episódios | `{ detail:{ id,title,cover,backdrop,plot,genre,rating,seasons,episodes:[{id,season,episode_num,title,duration,thumb,stream_url,backup_urls}] } }` |
 | POST | `/api/telemetry/device` | Telemetria PT-BR ao Aptabase | Payload em §8 |
 | GET | `/proxy/stream?url=&title=&device_id=` | Streaming HTTPS com failover | Stream HLS/MP4 (com DoH no backend) |
-| GET | `/api/dns/resolve?host=&profile=&record_type=` | Diagnóstico/DoH (novo no patch) | `{ ok, host, profile, provider, addresses, ipv6, ipv4 }` |
-| GET | `/api/app/favorites` · `/api/app/progress` | Compatibilidade legada (não usada pelo app 1.1.0) | Proxy para `/api/v2/*` |
+| GET | `/api/dns/resolve?host=&profile=&record_type=` | Diagnóstico/DoH dual-stack (patch) | `{ ok, host, profile, provider, dual_stack, addresses, ipv6, ipv4 }` |
+| GET | `/api/dns/preference` | Lê perfil DoH ativo do backend | `{ ok, profile, provider }` |
+| POST | `/api/dns/preference` | Aplica perfil DoH em runtime (`{ device_id, profile: 0..3 }`) | `{ ok, profile, provider }` |
+| GET | `/api/app/favorites` · `/api/app/progress` | Compatibilidade legada (não usada pelo app 8.0.0) | Proxy para `/api/v2/*` |
 
 **Estruturas do backend (`xtream.rs`):**
 
@@ -486,7 +552,7 @@ Todas as chamadas levam headers `X-Device-Id` (MAC), `X-Device-Type: Smart TV`,
 - `EpisodeItem { id, season, episode_num, title, duration, thumb, stream_url, backup_urls }`
 - `SeriesDetail { id, title, cover, backdrop, plot, genre, rating, seasons, episodes }`
 - `EpgProgramItem { title, description, start_time, end_time }`
-- `ApiFutJogo { canais[], competicao, horario, placar_time1, placar_time2, status, time1, time2, img_competicao_url }`
+- `ApiFutJogo { canais:[{ nome, img_url }], competicao, horario, placar_time1, placar_time2, status, time1, time2, img_competicao_url }` — origem `https://apifut.ricardtv.top/api/games?day=hoje`; o app Roku mapeia `canais[].nome` → canal da grade (`normChannelName`/`findChannelByName`), com fallback por `channel_id` e pelos times.
 
 **Categorias pseudo do canal (TV ao Vivo):** `all` (Todos), `jogos` (canais cujo nome contém
 `time1`/`time2` dos jogos de hoje), `watched` (20 últimos canais assistidos), `favorites`
@@ -501,12 +567,16 @@ Favoritos atualizados de forma otimista e reconciliados no próximo GET.
 ## 8. Telemetria Aptabase
 
 - **Fluxo:** app → `POST {backendBase}/api/telemetry/device` → `telemetry.rs` → Aptabase.
-- **Identificação do app:** `app_id="playmax-roku"`, `app_version="1.1.0"`, `platform="Roku"`,
-  `device_id=<MAC>`, `username=<profile_id>`.
-- **Detecção do aparelho:** `device_model`, `device_brand="Roku"`, `os_name="RokuOS"`,
-  `os_version`, `device_type="Smart TV"`, `locale`, `country`, `connection_type`
-  (`tipo · ssid`), `user_agent="Roku/DVP-..."`, e `extra` com tela, bitrate formatado,
-  underruns, SSID, IP, versão do app, modelo, sistema e pacote (`top.ricardtv.roku`).
+- **Identificação do app 8.0.0:** `platform="Roku"`, `app_id="playmax-roku"`,
+  `app_version="8.0.0"`, `package_name="top.ricardtv.roku"`, `device_id=<MAC>`,
+  `username=<profile_id>`.
+- **Detecção do aparelho (labels Aptabase):** `Dispositivo: Smart TV/Roku`,
+  `Marca: Roku`, `Sistema: RokuOS`, `Pacote: top.ricardtv.roku`,
+  `Navegador: BrightScript`, `Versão App: 8.0.0`; campos `device_model`, `device_brand="Roku"`,
+  `os_name="RokuOS"`, `os_version`, `device_type="Smart TV"`, `locale`, `country`,
+  `connection_type` (`tipo · ssid`), `user_agent="Roku/DVP-... (PlayMax Roku 8.0.0)"`, e
+  `extra` com tela, bitrate formatado, underruns, SSID, IP, versão do app, modelo, sistema
+  e pacote (`top.ricardtv.roku`).
 - **Campos de mídia/player:** `event`, `media_type`, `media_id`, `media_title`,
   `current_channel`, `category`, `series_name`, `episode_name`, `stream_format`,
   `player_state`, `bitrate_kbps`, `measured_bitrate_kbps`, `buffer_ms`, `playback_ms`,
@@ -532,11 +602,17 @@ oficiais PT-BR capitalizados. O backend (`map_event_name`) aceita tanto os nomes
 quanto os legados e devolve o nome oficial em `event`.
 
 **Backend (`backend_patch/src/routes/telemetry.rs`):** `DeviceTelemetryPayload` recebe
-todos os campos acima; `report_device` detecta Roku, define labels
-`PlayMax Roku`/`top.ricardtv.roku`, injeta props extras e envia ao Aptabase;
-`report_error` também identifica Roku (UA/OS family), usa pacote `top.ricardtv.roku` e
-`Navegador: BrightScript/SceneGraph`. Diagnósticos de bloqueio CDN/Cloudflare são enviados
-em PT-BR ao Aptabase sem nunca aparecerem na UI do cliente.
+todos os campos acima (`platform`, `app_version`, `device_brand`, `os_name`, `device_type`,
+`package_name`, ...); `report_device` detecta Roku por UA contendo `roku` ou `platform`/
+`app_id` contendo `roku`, força `Dispositivo="Smart TV/Roku"`, `Marca="Roku"`,
+`Sistema="RokuOS"`, `Pacote="top.ricardtv.roku"`, `Navegador="BrightScript"`,
+`Aplicativo="PlayMax Roku"` e `Versão App` = `payload.app_version` (default
+`APP_VERSION`), injeta props extras e envia ao Aptabase; `report_error` também identifica
+Roku (UA/OS family) e envia `platform`/`app_version`/`device_brand`/`os_name`/`device_type`,
+usando pacote `top.ricardtv.roku` e `Navegador: BrightScript/SceneGraph`. Diagnósticos de
+bloqueio CDN/Cloudflare são enviados em PT-BR ao Aptabase sem nunca aparecerem na UI do
+cliente. Isso elimina o registro Android/TVMSX (`Pacote: top.ricardtv.msx`,
+`Marca: Android`, `Sistema: Android 16`, `Navegador: Chromium`) visto em `image-7`.
 
 ---
 
@@ -549,14 +625,16 @@ em PT-BR ao Aptabase sem nunca aparecerem na UI do cliente.
 | `fallback_seed` | UUID apenas se `ChannelClientId` vier vazio | `device.brs` |
 | `last_channel` | ID do último canal aberto | `MainScene.rememberChannel` |
 | `watched_live` | JSON array até 20 IDs de canais assistidos | `MainScene.rememberChannel` |
-| `progress` | JSON `{ "<key>": { time, duration, completed } }` (até 24 chaves) | `PlayerView.saveLocalProgress` |
+| `progress` | JSON `{ "<key>": { time, duration, completed, updated } }` (até 24 chaves; `updated` = epoch para merge por recência) | `PlayerView.saveLocalProgress` / `MainScene.persistProgressMap` |
 | `prefs` | JSON `{ groupChannels, preferredQuality, autoFallback }` | `MainScene.savePrefs` |
+| `dns_profile` | `"0"` Cloudflare · `"1"` Google · `"2"` OpenDNS · `"3"` Provedor | `MainScene.cycleDnsProfile` |
 | `api_base` | Override opcional do Painel v2 (`https://painel.ricardtv.top/api/v2`) | Externo / suporte |
 | `backend_base` | Override opcional do backend (`https://pmtv.top`) | Externo / suporte |
 
 O progresso remoto também é salvo no Painel v2 (`POST /progress`). O histórico local é
-complementar (resiliência offline) e o GET remoto é mesclado por `mergeServerProgress`.
-“Limpar dados locais” em Configurações remove `progress` e `watched_live`.
+complementar (resiliência offline) e o GET remoto é mesclado por `mergeServerProgress` com
+recência (`updated`/`updated_at`), exibindo também itens assistidos em **outro aparelho/app
+da mesma conta**. “Limpar dados locais” em Configurações remove `progress` e `watched_live`.
 
 ---
 
@@ -564,34 +642,59 @@ complementar (resiliência offline) e o GET remoto é mesclado por `mergeServerP
 
 - **Stack:** HTML5 + CSS + JavaScript puro (sem dependências/build), tema Play Max v7,
   remote simulado com D-pad/OK/Back/Play/Pause, foco espelhando a TV. Versão exibida
-  `v1.1.0`.
+  `v8.0.0`.
 - **Arquivos:** `index.html` (shell TV, sidebar só com versão/MAC, ativação limpa, player
   com HUD compacto e controles reordenados, simulador externo de MAC), `styles.css` (tema,
-  responsivo, logos transparentes sem caixa/moldura, `.pbtn.back` discreto alinhado à
-  direita), `data.js` (`window.PM_CONFIG`/`window.PM_DATA`), `core.js` (estado,
-  persistência, identidade, favoritos, progresso, sincronização v2, helpers),
+  responsivo, logos transparentes sem caixa/moldura, `.pbtn` arredondado, `.compact`
+  oculta a sidebar, `.live-mode` oculta controles não aplicáveis), `data.js`
+  (`window.PM_CONFIG`/`window.PM_DATA` 8.0.0 com `backendBase`, `games` no formato real da
+  APIFut com `canais` e `cross_device_progress`), `core.js` (estado, persistência,
+  identidade, favoritos, progresso, sincronização v2, DNS, merge cross-device, helpers),
   `app.js` (telas, foco, player simulado, ativação, modais, drawer de episódios, tick 1 s).
-- **Fluxos 1.1.0:**
+- **Fluxos 8.0.0:**
   - **Ativação:** logo transparente, MAC e orientação de envio de foto do MAC ao suporte
     via WhatsApp; **sem** número, QR, código, `device_key`, endpoint ou `@usuário`.
   - **Home:** saudação com usuário real da credencial (sem `@`), plano e validade em
-    `DD/MM/AAAA` (ex.: `31/01/2027`), 8 atalhos; sem cards/rails não solicitados.
-  - **Sidebar:** apenas versão `v1.1.0` e `MAC: ...` no rodapé.
+    `DD/MM/AAAA` (ex.: `31/01/2027`) e trilhos **Continuar assistindo**, **Filmes
+    recentes**, **Séries recentes** e **Esportes hoje**. Os 8 cards de atalho foram
+    removidos (o menu lateral cobre a navegação).
+  - **Sidebar:** apenas versão `v8.0.0` e `MAC: ...` no rodapé; **auto-recolhida** em TV
+    ao Vivo, Filmes e Séries (conteúdo em largura total); `Backspace`/Voltar reexibe o menu
+    e foca o item ativo.
   - **TV ao Vivo/Filmes/Séries/Esportes/Favoritos/Histórico/Busca:** agrupamento de canais,
-    último canal no topo, EPG, modal de série, drawer de temporadas/episódios, retomada.
-  - **Player:** controles visíveis na ordem **⏸ Pausar/▶ Iniciar | ⏪ 10s | ⏩ 10s |
-    Temporadas/Episódios | Áudio | Legenda | ↩ Voltar**; HUD compacto com qualidade +
-    Mbps (ex.: `FHD 9.8 Mbps`); progresso salvo em `localStorage` (`vod:5001` etc.).
+    último canal no topo, EPG, categorias **Continuar assistindo** (Filmes/Séries),
+    modal de série, drawer de temporadas/episódios, retomada no ponto salvo. Em Esportes,
+    o card mostra a emissora (`canais[].nome`) e o clique abre diretamente o canal
+    transmissor.
+  - **Player:** em VOD, controles **⏸ Pausar/▶ Iniciar | ⏪ 10s | ⏩ 10s |
+    Temporadas/Episódios | Áudio | Legenda | ↩ Voltar** com `.pbtn` arredondado; HUD
+    compacto com qualidade + Mbps (ex.: `FHD 9.8 Mbps`). Em **TV ao vivo** (`.live-mode`)
+    apenas `↩ Voltar` é exibido; Play/Pause, ←/→, Rewind/FastForward são ignorados;
+    ↑/↓/Info alternam o HUD; OK/Voltar saem do canal. Progresso salvo em `localStorage`
+    (`vod:5001` etc.) com `updated`.
+  - **Histórico cross-device:** itens de `S.progress` (local + `GET /api/v2/progress` +
+    demo `cross_device_progress`) com barra, tempo, `%` e rótulo `▶ Continuar`/`OUTRO APP`;
+    OK retoma filme/episódio no minuto exato salvo (`PM.S.player.position`).
   - **Configurações:** Conta (Usuário, Status, Válido até), Preferências (Agrupamento,
-    Qualidade preferida, Troca automática), Aplicativo (Versão, MAC, Limpar dados locais).
+    Qualidade preferida, Troca automática), **DNS Anti-Bloqueio** (perfil atual, provedor,
+    resolução `IPv4 + IPv6 (dual-stack)` e botão **Mudar DNS** que cicla 0→1→2→3 via
+    `PM.setDnsProfile` + `POST /api/dns/preference`), **Aplicativo** (Versão `v8.0.0`, MAC,
+    Dispositivo `Smart TV/Roku · BrightScript`, Limpar dados locais).
   - **Simulador de MAC real:** campo permite informar MAC liberado no Painel v2; o preview
     chama `GET /api/v2/version?app_id=playmax` e `POST /api/v2/auth` com payload Roku
     completo; trata resposta pendente/bloqueada/expirada/HTML WAF com mensagens limpas
     (`Resposta indisponível no momento.`) e, quando autenticado, exibe usuário, validade,
     catálogos, favoritos, histórico/retomada e IPTV.
+  - **Sincronização real (`core.js`):** `syncAll`/`fetchFavorites`/`toggleFavorite`/
+    `fetchProgress`/`syncProgress` chamam `GET/POST /api/v2/favorites` e `GET/POST
+    /api/v2/progress`; `mergeServerProgressItems` mescla por recência (`updated`/
+    `updated_at`); `seedCrossDeviceDemo` popula itens de outro aparelho quando o
+    progresso está vazio.
+  - **Telemetria local (`track`):** inclui identidade Roku 8.0.0 (`Dispositivo:
+    Smart TV/Roku`, `Navegador: BrightScript`, `Versão App: 8.0.0`).
 - **Segurança:** `checkPanelAuth`/`applyPanelAuth` higienizam mensagens (`cleanMessage()`
   remove HTML/tags e limita 160 chars), extraem usuário/validade de `urls[0]`/`result[0]`/
-  `profiles[0]`, sem tokens/credenciais; dados demo fictícios.
+  `profiles[0]`, sem tokens/credenciais; dados demo fictícios; nenhum segredo no bundle.
 - **Publicação:** GitHub Pages em `https://ricardtech.github.io/PlayMax_Roku/preview/`.
 
 ---
@@ -611,36 +714,39 @@ Teste real com UA `Roku/DVP-11.0` contra `https://pmtv.top/api/app/bootstrap`:
    `renewal_link` e `support_whatsapp`.
 3. O bootstrap original não expunha `activation`, impedindo a tela de ativação nativa.
 
-### 11.2 Alterações por arquivo (11 arquivos, patch 1002 linhas)
+### 11.2 Alterações por arquivo (11 arquivos, patch 1245 linhas)
 
 | Arquivo | Alteração |
 | :--- | :--- |
-| `src/services/device_detector.rs` | Bloco 8 (antes de navegadores desktop): UA Roku / `plat_lower` `roku`/`rokuos` → `brand="Roku"`, `os_family="RokuOS"`, `device_type="Smart TV"`, `browser_engine="BrightScript"`, `model_hint="Roku DVP-<versão>"`; testes `detects_roku_tv` e `detects_roku_os_94_legacy_ua`. |
+| `src/services/device_detector.rs` | Bloco 8 (antes de navegadores desktop): UA Roku / `plat_lower` `roku`/`rokuos` → `brand="Roku"`, `os_family="RokuOS"`, `device_type="Smart TV"`, `browser_engine="BrightScript"`, `model_hint="Roku DVP-<versão>"`; também detecta Roku quando `platform`/`app_id` contém `roku`; testes `detects_roku_tv` e `detects_roku_os_94_legacy_ua`. |
 | `src/services/painel_client.rs` | `PainelAuthSession` ganhou `is_pending`, `device_key`, `qr_code_url`, `renewal_link`, `support_whatsapp`, `package_name`; parse e fallback atualizados. |
 | `src/routes/msx.rs` | Bootstrap não autenticado inclui objeto `activation`; teste `is_automated_bot` cobre UA Roku. |
-| `src/routes/telemetry.rs` | Payload ampliado; `map_event_name` com eventos PT-BR capitalizados (`Abriu Aplicativo`, `Reproduziu Canal`, `Reproduziu Filme`, `Reproduziu Série`, `Qualidade de Streaming`, `Instabilidade no Canal`, `Erro de Reprodução`, `Acesso Bloqueado pelo Gestor de Clientes`, `Assinatura Expirada no Gestor de Clientes`, `Acesso Bloqueado pelo CDN Proxy`); `report_device` usa `PlayMax Roku`/`top.ricardtv.roku`; `report_error` identifica Roku e pacote `top.ricardtv.roku`. |
-| `src/services/doh.rs` *(novo)* | Resolvedor DoH Anti-Bloqueio portado do PlayMax_v7: perfis `0` Cloudflare (padrão), `1` Google, `2` OpenDNS (wireformat `application/dns-message`), `3` provedor/sistema; consulta `AAAA` com prioridade IPv6 e fallback `A`; cache Moka (TTL 600 s); failover entre provedores e fallback final para o resolvedor do sistema; `DohResolver` implementando `reqwest::dns::Resolve`; `diagnose()`; 4 testes unitários (query wire, parse A, parse JSON, normalização de perfil). |
-| `src/routes/dns_resolve.rs` *(novo)* | Rota `GET /api/dns/resolve?host=&profile=&record_type=` com resposta `{ ok, host, profile, provider, addresses, ipv6, ipv4 }`. |
+| `src/routes/telemetry.rs` | Payload ampliado (aparelho, mídia, bitrate, buffer, erro, `extra`); identidade Roku reforçada (`Dispositivo: Smart TV/Roku`, `Marca: Roku`, `Sistema: RokuOS`, `Pacote: top.ricardtv.roku`, `Navegador: BrightScript`, `Versão App` = `app_version` do payload, default do `APP_VERSION`); `report_device`/`report_error` detectam Roku por UA ou `platform`/`app_id` com `roku` e recebem `platform`/`app_version`/`device_brand`/`os_name`/`device_type`; `map_event_name` com eventos PT-BR capitalizados (`Abriu Aplicativo`, `Reproduziu Canal`, `Reproduziu Filme`, `Reproduziu Série`, `Qualidade de Streaming`, `Instabilidade no Canal`, `Erro de Reprodução`, `Acesso Bloqueado pelo Gestor de Clientes`, `Assinatura Expirada no Gestor de Clientes`, `Acesso Bloqueado pelo CDN Proxy`, etc.). |
+| `src/services/doh.rs` *(novo)* | Resolvedor DoH **dual-stack IPv4 + IPv6**: perfis `0` Cloudflare (padrão), `1` Google, `2` OpenDNS (wireformat `application/dns-message`), `3` provedor/sistema; consulta paralela `AAAA` e `A` (`tokio::join!`), retorno IPv6 primeiro + IPv4 (`merge_ip_lists`), cache Moka (TTL 600 s), failover entre provedores e fallback ao sistema; `DohResolver::from_shared(Arc<AtomicU8>)` para troca de perfil em runtime; UA `PlayMax-Roku-DoH/{APP_VERSION}`; `diagnose()`; 5 testes unitários (query wire, parse A, parse JSON, normalização de perfil, merge IPv6+IPv4). |
+| `src/routes/dns_resolve.rs` *(novo)* | `GET /api/dns/resolve?host=&profile=&record_type=` → `{ ok, host, profile, provider, dual_stack, addresses, ipv6, ipv4 }`; `GET /api/dns/preference` retorna o perfil ativo e `POST /api/dns/preference` (`{ device_id, profile: 0..3 }`) altera `state.doh_profile` (`Arc<AtomicU8>`) sem reiniciar. |
 | `src/services/mod.rs` | Exporta `pub mod doh;`. |
 | `src/routes/mod.rs` | Exporta `pub mod dns_resolve;`. |
-| `src/config.rs` | Novo campo `doh_profile` lido de `DOH_PROFILE` (0..3, padrão `0`). |
-| `src/state.rs` | Cliente `reqwest` do `AppState` passa a usar `.dns_resolver(DohResolver::new(config.doh_profile))`, aplicando DoH a todas as conexões do backend (Xtream, proxy, Painel, telemetria). |
-| `src/main.rs` | Registra a rota `/api/dns/resolve`. |
+| `src/config.rs` | Novo campo `doh_profile` lido de `DOH_PROFILE` (`0..3`, padrão `0`). |
+| `src/state.rs` | Cliente `reqwest` do `AppState` passa a usar `.dns_resolver(DohResolver::from_shared(config.doh_profile))` com `Arc<AtomicU8>` e UA `PlayMax-Roku/{APP_VERSION}`, aplicando DoH a todas as conexões do backend (Xtream, proxy, Painel, telemetria). |
+| `src/main.rs` | Registra as rotas `/api/dns/resolve` e `/api/dns/preference` (GET/POST). |
 
 ### 11.3 DoH / DNS Anti-Bloqueio
 
 - **Perfis configuráveis:** `DOH_PROFILE=0` Cloudflare DoH (`https://cloudflare-dns.com/dns-query`,
   JSON `application/dns-json`), `1` Google DoH (`https://dns.google/resolve`), `2` OpenDNS
   DoH (`https://doh.opendns.com/dns-query`, wireformat), `3` DNS do provedor/sistema
-  (`tokio::net::lookup_host`). Valor inválido cai para `0`.
-- **Prioridade IPv6:** para cada host consulta `AAAA` (tipo 28) e depois `A` (tipo 1),
-  retornando IPv6 primeiro e IPv4 em seguida; se `AAAA` falhar, usa `A`.
+  (`tokio::net::lookup_host`). Valor inválido cai para `0`. O app pode alterar o perfil em
+  runtime via `POST /api/dns/preference`.
+- **Dual-stack IPv4 + IPv6:** para cada host consulta `AAAA` (tipo 28) e `A` (tipo 1) **em
+  paralelo** (`tokio::join!`) e retorna as duas famílias (`merge_ip_lists`, IPv6 primeiro);
+  se uma falhar, usa a outra — não há mais fallback apenas para IPv4.
 - **Cache:** `moka::future::Cache` global com capacidade 4096 e TTL de 600 s por
   `perfil:host`.
 - **Failover:** ordem por perfil (`0 → 0,1,2`; `1 → 1,0,2`; `2 → 2,0,1`); se todos os
   provedores DoH falharem, resolve pelo sistema operacional.
-- **Cliente bootstrap:** as consultas DoH usam um `reqwest::Client` próprio com timeout de
-  4 s e UA `PlayMax-TVMSX-DoH/<versão>`, sem recursão no resolvedor customizado.
+- **Identidade:** as consultas DoH usam um `reqwest::Client` próprio com timeout de 4 s e
+  UA `PlayMax-Roku-DoH/{versão}`; o cliente HTTP principal usa `PlayMax-Roku/{versão}`,
+  sem recursão no resolvedor customizado.
 - **Uso:** o `AppState` injeta o `DohResolver` no cliente HTTP principal; logo proxy de
   stream, Xtream, encurtador, Painel e telemetria herdam o DoH. A rota `/api/dns/resolve`
   permite ao app/suporte diagnosticar a resolução (ex.: `host=pmtv.top&profile=0`).
@@ -658,9 +764,10 @@ cargo test && cargo check
 # recompilar/publicar o backend
 ```
 
-O patch unificado tem **1002 linhas em 11 arquivos** e foi validado com `git apply --check`
-sem alterar `PlayMax_TVMSX` (que permanece limpo). A verificação de compilação/testes foi
-feita em cópia temporária em `/tmp/opencode/tvmsx_check` (resultado em §13).
+O patch unificado tem **1245 linhas em 11 arquivos** (913 inserções / 30 remoções) e foi
+validado com `git apply --check` sem alterar `PlayMax_TVMSX` (que permanece limpo). A
+verificação de compilação/testes foi feita em cópia temporária em
+`/tmp/opencode/tvmsx_check` (resultado em §13).
 
 ---
 
@@ -669,12 +776,14 @@ feita em cópia temporária em `/tmp/opencode/tvmsx_check` (resultado em §13).
 - Zonas auditadas: `cdnproxy.top`, `pmtv.top`, `ricardtech.top`, `ricardtv.top`,
   `ricpro.top` (conta `3834f7127444399d300cfd0504a99ad8`).
 - **Anti-bot:** o Cloudflare não bloqueou o User-Agent Roku nos testes HTTP; a causa do
-  bloqueio era o `device_type` enviado pelo backend ao Painel (ver §11.1).
+  bloqueio era o `device_type` enviado pelo backend ao Painel (ver §11.1). O IP local sofreu
+  desafio Cloudflare 403 em uma das tentativas de autenticação real, tratado no app/preview
+  como indisponibilidade temporária.
 - **Comportamento esperado:** Cloudflare bloqueia fora de BR/PT e ASNs de datacenter; os
   testes foram executados a partir do ambiente local do usuário.
-- **Deploy do preview:** tentativa de Cloudflare Pages retornou erro de autenticação
-  (`10000`, token sem permissão `Pages`). Alternativa adotada: **GitHub Pages** no
-  repositório público `ricardtech/PlayMax_Roku` → `/preview/`.
+- **Deploy do preview:** Cloudflare Pages retornou erro de autenticação (`10000`, token sem
+  permissão `Pages`). Alternativa adotada: **GitHub Pages** no repositório público
+  `ricardtech/PlayMax_Roku` → `/preview/`.
 - **Segredos:** nenhum token é armazenado no repositório; tokens de Cloudflare/release
   permanecem apenas nas configurações locais protegidas do usuário.
 
@@ -684,13 +793,13 @@ feita em cópia temporária em `/tmp/opencode/tvmsx_check` (resultado em §13).
 
 | # | Teste | Comando / método | Resultado |
 | :--- | :--- | :--- | :--- |
-| 1 | Validação BrightScript/SceneGraph/XML (1.1.0) | `./scripts/validate.sh` (`bunx --bun brighterscript --create-package false`) | **Sem erros** |
-| 2 | Build do pacote | `./scripts/build.sh` | **OK** — `dist/PlayMax_Roku.zip` gerado |
-| 3 | Integridade das artes | `identify` em `images/*.png` (v1.0.0) | Ícones 540×405/290×218/459×259/246×140 **opacos**; `Logo_Com_Fundo.png` opaco; splash 1920×1080/1280×720/720×480 **RGBA transparente**; logos RGBA |
-| 4 | Patch de backend | `git apply --check backend_patch/roku_backend.patch` em `PlayMax_TVMSX` | **Aplica limpo** (11 arquivos); `git status` do TVMSX vazio |
-| 5 | Compilação e testes do backend patchado | `cargo check` e `cargo test` em `/tmp/opencode/tvmsx_check` | **OK** — `cargo check` sem erros; **18 passed; 0 failed** (Roku, DoH wire/JSON/perfil, msx, proxy, device_detector, mac, quality, xtream, apifut) |
+| 1 | Validação BrightScript/SceneGraph/XML (8.0.0) | `./scripts/validate.sh` (`bunx --bun brighterscript --create-package false`) | **Sem erros** |
+| 2 | Build do pacote | `./scripts/build.sh` | **OK** — `dist/PlayMax_Roku.zip` gerado (≈2,8 MB) |
+| 3 | Integridade das artes | `identify` em `images/*.png` e sprites `btn_*_{n,f}.png` | Ícones 540×405/290×218/459×259/246×140 **opacos**; `Logo_Com_Fundo.png` opaco; splash 1920×1080/1280×720/720×480 **RGBA transparente**; logos RGBA; 10 PNGs de botões arredondados (42 px de altura) |
+| 4 | Patch de backend | `git apply --check backend_patch/roku_backend.patch` em cópia limpa de `src/` do `PlayMax_TVMSX` | **Aplica limpo** (11 arquivos, 1245 linhas); `git status` do TVMSX vazio |
+| 5 | Compilação e testes do backend patchado | `cargo check` e `cargo test` em `/tmp/opencode/tvmsx_check` | **OK** — `cargo check` sem erros/warnings; **20 passed; 0 failed** (Roku, detecção UA legado 9.4, DoH dual-stack/wire/JSON/perfil, msx, proxy, device_detector, mac, quality, xtream, apifut) |
 | 6 | HTTP real Painel v2 | `GET /api/v2/version?app_id=playmax` e `POST /api/v2/auth` com payload Roku | `version=7.3.1`, `version_code=70301`; auth do MAC de teste retornou `is_pending:true` (aguardando liberação) |
-| 7 | Preview no Chrome headless/CDP 1600×900 | Scripts CDP em `/tmp/opencode/roku-test/` + screenshots | Fluxos validados: ativação limpa, Home com validade `31/01/2027`, TV ao Vivo, Filmes (play/seek/pausa), progresso salvo, Histórico/retomada, Séries + drawer, Áudio/Legenda, Favoritos, Esportes, Busca, Configurações; **sem vazamentos técnicos**; logos transparentes; player com **Pausar primeiro** e **Voltar último**; HUD `FHD 9.8 Mbps` |
+| 7 | Preview 8.0.0 no Chrome headless/CDP 1600×900 | `bun /tmp/opencode/cdp8.mjs` + screenshots `/tmp/opencode/roku8/` | Fluxos validados: Home com trilhos (18 cards, sem quick-grid), sidebar auto-recolhida em live/vod/series e Voltar reexpandindo, player live com apenas `↩ Voltar` e teclas de pausa/seek ignoradas, Esportes abrindo direto o canal (`ESPN Brasil`), Filmes/Séries com **Continuar assistindo**, Histórico cross-device, Configurações com DNS (ciclo + persistência + POST `/api/dns/preference`), telemetria com identidade Roku 8.0.0, sem erros de runtime |
 | 8 | Simulação de MAC real no preview | Fetch CDP em instância `--disable-web-security` (porta 9223) | `/version` OK; `/auth` com `device_type:"Smart TV"` retornou `is_pending`; HTML 403 de WAF tratado sem vazar HTML |
 | 9 | Roku físico/emulador | — | **Não executado** (sem aparelho) |
 | 10 | Publicação Channel Store | — | **Pendente** de conta Roku Developer, screenshots e revisão Roku |
@@ -715,7 +824,7 @@ feita em cópia temporária em `/tmp/opencode/tvmsx_check` (resultado em §13).
 ### 14.1 Preparação
 
 1. Conta em https://developer.roku.com (Developer Dashboard).
-2. `./scripts/build.sh` gera `dist/PlayMax_Roku.zip` com `manifest` 1.1.0.
+2. `./scripts/build.sh` gera `dist/PlayMax_Roku.zip` com `manifest` `8.0.0`.
 3. Capturas de tela 1280×720 (5–8) do preview/canal; ícones e splash em `images/`.
 4. Política de privacidade pública (o app envia telemetria de diagnóstico; descrever dados
    coletados: MAC sintético, modelo, RokuOS, rede, eventos de reprodução/erro) e termos.
@@ -746,8 +855,8 @@ feita em cópia temporária em `/tmp/opencode/tvmsx_check` (resultado em §13).
 
 ## 15. Versionamento, Git e releases
 
-- `manifest` (`1.1.0`, build 0), `VERSION` (`1.1.0`) e `CHANGELOG.md` são a fonte de
-  versão. A cada release:
+- `manifest` (`8.0.0`, build 0), `VERSION` (`8.0.0`) e `CHANGELOG.md` são a fonte de versão.
+  A cada release:
   1. Atualizar `CHANGELOG.md` (Keep a Changelog + `### 📊 Métricas de Código`).
   2. Atualizar `README.md` (badges/versão), `manifest` e `VERSION`.
   3. Gerar zip (`scripts/build.sh`).
@@ -759,28 +868,34 @@ feita em cópia temporária em `/tmp/opencode/tvmsx_check` (resultado em §13).
      provedores (anexando `PlayMax_Roku.zip`).
 - O script oficial cria repositórios ausentes automaticamente e nunca deve ter tokens
   copiados para o repositório.
-- Métricas de código da versão 1.1.0: **5620 linhas** em **20 arquivos-fonte**
-  (3487 `.brs` · 144 `.xml` · 1556 `.js` · 257 `.css` · 144 `.html` · 24 `.sh` · 8 `.json`).
+- Métricas de código da versão 8.0.0: **6631 linhas** em **20 arquivos-fonte**
+  (4016 `.brs` · 144 `.xml` · 2019 `.js` · 276 `.css` · 144 `.html` · 24 `.sh` · 8 `.json`).
 
 ---
 
-## 16. Inventário de alterações desta entrega
+## 16. Inventário de alterações desta entrega (8.0.0)
 
 | Arquivo | Ação | Detalhe |
 | :--- | :--- | :--- |
-| `source/config.brs` | Alterado | `1.1.0`, `apiBase` do Painel v2, `backendBase` com overrides, remoção de `aptabaseApp` |
-| `source/utils.brs` | Alterado | `PMFormatDateBR` (ISO → `DD/MM/AAAA`) |
-| `source/api.brs` | Alterado | `PMTelemetryEventName` PT-BR, `PMTrackCdnBlock` (401/404/423/451/408/504), payload/envio via `backendBase` |
-| `components/MainScene.xml` | Reescrito | Sidebar só versão/MAC; Home/Ativação/Configurações limpas; remoção de nós técnicos |
-| `components/MainScene.brs` | Reescrito | Bootstrap `version → auth` no Painel v2; Home/Config limpas; favoritos/progresso v2 com envelope `data`; textos sem vazamentos; catálogos/EPG/series/proxy no `backendBase`; preferências persistidas |
-| `components/PlayerView.xml` | Reescrito | HUD compacto (`miniHud`), bottom bar com 7 controles na ordem nova, drawer de temporadas/episódios |
-| `components/PlayerView.brs` | Reescrito | Controles reais (pausa/início, ±10 s, episódios, áudio, legenda, voltar), HUD qualidade+Mbps, telemetria PT-BR/CDN, progresso v2, `backendBase` no proxy |
-| `backend_patch/src/**` | Alterado/Adicionado | DoH (`doh.rs` + `dns_resolve.rs` + `config/state/main/mod`), detecção Roku, `activation`, telemetria PT-BR e pacote Roku; 11 arquivos |
-| `backend_patch/roku_backend.patch` | Regerado | 1002 linhas; `git apply --check` OK |
-| `backend_patch/README.md` | Atualizado | DoH, novos arquivos e validação 18 testes |
-| `preview/**` | Reescrito | Preview 1.1.0 limpo: logos transparentes, controles reordenados, HUD compacto, data BR, simulador de MAC real, Configurações/Ativação/Home sem vazamentos |
-| `VERSION`, `manifest` | Atualizados | `1.1.0` (`minor_version=1`) |
-| `CHANGELOG.md` | Atualizado | Seção 1.1.0 (Adicionado/Alterado/Corrigido/Segurança/Métricas 5620 linhas) |
-| `README.md` | Atualizado | Badges, respostas técnicas 1.1.0, URLs padrão, testes e estrutura |
-| `DOCUMENTACAO_COMPLETA.md` | Atualizado | Arquitetura, módulos, contratos v2/backend, telemetria, preview, DoH, testes, versionamento e inventário |
+| `VERSION` | Atualizado | `8.0.0` |
+| `manifest` | Atualizado | `major_version=8`, `minor_version=0`, `build_version=0` |
+| `source/config.brs` | Alterado | Versão 8.0.0 (`versionCode=80000`), `dnsProfile` via registry e helpers `PMDnsProfiles`/`PMDnsNormalize`/`PMDnsProfileName`/`PMDnsProfileLabel` |
+| `source/utils.brs` | Alterado | `PMNowEpoch` e `PMParseTimestamp` para recência do progresso cross-device |
+| `source/device.brs` | Alterado | UA `Roku/DVP-<os> (PlayMax Roku 8.0.0)` |
+| `source/api.brs` | Alterado | `X-Client: PlayMax-Roku/8.0.0`; `PMTelemetryProps` com identidade Roku 8.0.0 (`platform`, `app_version`, `device_brand`, `os_name`, `device_type`, `package_name`) |
+| `components/MainScene.xml` | Alterado | `sideVer v8.0.0`; ids `topBarBg`/`topBarLine`/`topBarTitle`; `settingsList` com 5 itens; nós reposicionáveis para sidebar recolhida |
+| `components/MainScene.brs` | Alterado | Home com trilhos e sem os 8 atalhos; sidebar auto-recolhida (`setSidebarCollapsed`) com Voltar reexpandindo; Configurações DNS (5 itens, `cycleDnsProfile`, `syncDnsPreference`); Histórico cross-device (`progressUpdatedRaw`, `buildHistoryEntries`, `latestEpisodeEntryForSeries`, `openHistoryEntry`/`vod_missing`, categorias “Continuar assistindo”); Esportes via `canais`/`findChannelByName`; correções `loadLocalState`/`renderFavorites`/`mergeServerProgress`/`onPlayerClosed`/`findVod`/`findSeries` |
+| `components/PlayerView.xml` | Alterado | `ctrlBg0..6` como `Poster` com PNGs arredondados (`btn_<w>_n.png`) |
+| `components/PlayerView.brs` | Alterado | Live somente `↩ Voltar` (`controlVisible`/`refreshControls`, foco em 6, bloqueio de Play/Pause/±10s/áudio/legenda/Temporadas); `controlBgAsset` para PNGs `_n`/`_f`; live-mode sem atualizar rótulo de pausa; `saveLocalProgress` com `updated` |
+| `images/btn_{100,136,150,190,216}_{n,f}.png` | Adicionados | 10 sprites arredondados dos botões do player (altura 42, raio 10) |
+| `backend_patch/src/**` | Alterado/Adicionado | DoH dual-stack (IPv4+IPv6) com perfil em runtime, UA `PlayMax-Roku-DoH/{versão}`/`PlayMax-Roku/{versão}`; rotas `/api/dns/resolve` e `/api/dns/preference`; detecção Roku reforçada; telemetria Roku 8.0.0; 11 arquivos |
+| `backend_patch/roku_backend.patch` | Regerado | 1245 linhas (913 inserções / 30 remoções); `git apply --check` OK |
+| `backend_patch/README.md` | Atualizado | DoH dual-stack, `/api/dns/preference`, UA/identidade, 20 testes |
+| `preview/data.js` | Atualizado | Versão 8.0.0, `backendBase`, `games` no formato real com `canais`, `cross_device_progress` |
+| `preview/core.js` | Atualizado | Perfis DNS + `setDnsProfile`/`POST /api/dns/preference`; `syncAll`/`fetchFavorites`/`toggleFavorite`/`fetchProgress`/`syncProgress` reais; `mergeServerProgressItems` por recência; `seedCrossDeviceDemo`; telemetria Roku 8.0.0 |
+| `preview/app.js` | Atualizado | Home com trilhos sem os 8 atalhos; sidebar `.compact` + Voltar; player `.live-mode` somente Voltar e teclas bloqueadas; Esportes direto por `canais`; Histórico e categorias “Continuar assistindo” cross-device com retomada no ponto; Configurações com box DNS e “Mudar DNS”; `.pbtn` arredondado |
+| `preview/index.html` / `styles.css` | Atualizados | `sideVer v8.0.0`, estilos `.compact`, `.home-row`, `.live-mode`, `.game-bc`, `.pbtn` |
+| `CHANGELOG.md` | Atualizado | Seção `[8.0.0]` (Adicionado/Alterado/Corrigido/Segurança/Métricas 6631 linhas) |
+| `README.md` | Atualizado | Badge/versão 8.0.0, respostas técnicas (DNS dual-stack, live, esportes, histórico cross-device, telemetria Roku, controles player), testes e estrutura |
+| `DOCUMENTACAO_COMPLETA.md` | Atualizado | Arquitetura, módulos, componentes, contratos v2/backend/DoH, telemetria, registry, preview, patch, testes, versionamento e inventário 8.0.0 |
 | `PlayMax_TVMSX` | **Não alterado** | Patch isolado apenas em `backend_patch/` |

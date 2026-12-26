@@ -1,19 +1,22 @@
-//! Resolvedor DNS Anti-Bloqueio (DoH / DNS-over-HTTPS) portado do PlayMax v7.
+//! Resolvedor DNS Anti-Bloqueio (DoH / DNS-over-HTTPS) para o Play Max Roku.
 //!
-//! Perfis (mesma numeração do app Android):
+//! Perfis (mesma numeração do app Android / Roku):
 //! - `0`: Cloudflare DoH (padrão) — `https://cloudflare-dns.com/dns-query?name=...&type=...`
 //! - `1`: Google DoH — `https://dns.google/resolve?name=...&type=...`
 //! - `2`: OpenDNS DoH (wireformat `application/dns-message`) — `https://doh.opendns.com/dns-query`
 //! - `3`: DNS padrão do provedor (resolução do sistema)
 //!
-//! Comportamento: consulta `AAAA` primeiro (prioridade IPv6) com fallback `A`,
-//! cache em memória (10 min), failover entre provedores DoH e, por último,
-//! fallback para o resolvedor padrão do sistema operacional.
+//! Comportamento: consulta `AAAA` (IPv6) e `A` (IPv4) em paralelo para cada provedor,
+//! retornando ambos os endereços (IPv6 primeiro), com cache em memória (10 min),
+//! failover entre provedores DoH e, por último, fallback para o resolvedor padrão
+//! do sistema operacional. O perfil ativo pode ser alterado em runtime pelo app
+//! (Configurações → Mudar DNS) via `/api/dns/preference`.
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -42,7 +45,7 @@ fn bootstrap_client() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .connect_timeout(DOH_TIMEOUT)
             .timeout(DOH_TIMEOUT)
-            .user_agent(format!("PlayMax-TVMSX-DoH/{}", crate::config::APP_VERSION))
+            .user_agent(format!("PlayMax-Roku-DoH/{}", crate::config::APP_VERSION))
             .build()
             .expect("Falha ao inicializar cliente bootstrap DoH")
     })
@@ -51,6 +54,16 @@ fn bootstrap_client() -> &'static reqwest::Client {
 /// Perfil DoH selecionado (0..=3).
 pub fn normalize_profile(profile: u8) -> u8 {
     if profile > 3 { 0 } else { profile }
+}
+
+/// Nome amigável do perfil/provedor DNS.
+pub fn provider_name(profile: u8) -> &'static str {
+    match normalize_profile(profile) {
+        1 => "Google DoH",
+        2 => "OpenDNS DoH",
+        3 => "Provedor (Sistema)",
+        _ => "Cloudflare DoH",
+    }
 }
 
 /// Resolve `host` usando o perfil DoH informado.
@@ -85,7 +98,7 @@ pub async fn resolve_host(host: &str, profile: u8) -> Vec<IpAddr> {
 
 async fn query_profile(host: &str, profile: u8) -> Vec<IpAddr> {
     // Ordem de provedores com failover conforme o perfil escolhido.
-    let order: &[u8] = match profile {
+    let order: &[u8] = match normalize_profile(profile) {
         1 => &[1, 0, 2],
         2 => &[2, 0, 1],
         _ => &[0, 1, 2],
@@ -100,21 +113,28 @@ async fn query_profile(host: &str, profile: u8) -> Vec<IpAddr> {
 }
 
 async fn query_provider(host: &str, provider: u8) -> Vec<IpAddr> {
-    let v6 = match provider {
-        0 => query_json(CLOUDFLARE_JSON, host, 28).await,
-        1 => query_json(GOOGLE_JSON, host, 28).await,
-        2 => query_wire(host, 28).await,
-        _ => Vec::new(),
+    // Consulta AAAA (IPv6) e A (IPv4) em paralelo para não atrasar o IPv4
+    // quando o host não possui registro IPv6 (ou vice-versa).
+    let (v6, v4) = match provider {
+        0 => tokio::join!(
+            query_json(CLOUDFLARE_JSON, host, 28),
+            query_json(CLOUDFLARE_JSON, host, 1)
+        ),
+        1 => tokio::join!(
+            query_json(GOOGLE_JSON, host, 28),
+            query_json(GOOGLE_JSON, host, 1)
+        ),
+        2 => tokio::join!(query_wire(host, 28), query_wire(host, 1)),
+        _ => (Vec::new(), Vec::new()),
     };
-    let v4 = match provider {
-        0 => query_json(CLOUDFLARE_JSON, host, 1).await,
-        1 => query_json(GOOGLE_JSON, host, 1).await,
-        2 => query_wire(host, 1).await,
-        _ => Vec::new(),
-    };
-    let mut merged = v6;
-    for ip in v4 {
-        if !merged.contains(&ip) {
+    merge_ip_lists(v6, v4)
+}
+
+/// Junta IPv6 + IPv4 preservando ordem e sem duplicatas.
+fn merge_ip_lists(v6: Vec<IpAddr>, v4: Vec<IpAddr>) -> Vec<IpAddr> {
+    let mut merged = Vec::with_capacity(v6.len() + v4.len());
+    for ip in v6.into_iter().chain(v4.into_iter()) {
+        if is_valid_ip(ip) && !merged.contains(&ip) {
             merged.push(ip);
         }
     }
@@ -206,8 +226,7 @@ async fn system_lookup(host: &str) -> Vec<IpAddr> {
                     v4.push(ip);
                 }
             }
-            v6.extend(v4);
-            v6
+            merge_ip_lists(v6, v4)
         }
         Err(_) => Vec::new(),
     }
@@ -309,23 +328,27 @@ fn parse_dns_response(buf: &[u8], record_type: u16) -> Vec<IpAddr> {
 }
 
 /// Resolvedor customizado para o cliente `reqwest` do backend (anti-bloqueio DNS).
+/// O perfil é compartilhado e pode ser alterado em runtime (Configurações → Mudar DNS).
 #[derive(Clone)]
 pub struct DohResolver {
-    profile: u8,
+    profile: Arc<AtomicU8>,
 }
 
 impl DohResolver {
+    #[allow(dead_code)]
     pub fn new(profile: u8) -> Arc<Self> {
-        Arc::new(Self {
-            profile: normalize_profile(profile),
-        })
+        Self::from_shared(Arc::new(AtomicU8::new(normalize_profile(profile))))
+    }
+
+    pub fn from_shared(profile: Arc<AtomicU8>) -> Arc<Self> {
+        Arc::new(Self { profile })
     }
 }
 
 impl Resolve for DohResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_string();
-        let profile = self.profile;
+        let profile = normalize_profile(self.profile.load(Ordering::Relaxed));
         Box::pin(async move {
             let ips = resolve_host(&host, profile).await;
             if ips.is_empty() {
@@ -399,5 +422,31 @@ mod tests {
         assert_eq!(normalize_profile(0), 0);
         assert_eq!(normalize_profile(3), 3);
         assert_eq!(normalize_profile(9), 0);
+    }
+
+    #[test]
+    fn merges_ipv6_and_ipv4_without_duplicates() {
+        let v6 = vec![
+            "2800:3f0:4001:80c::200e".parse::<IpAddr>().unwrap(),
+            "2800:3f0:4001:80c::200e".parse::<IpAddr>().unwrap(),
+            "::".parse::<IpAddr>().unwrap(),
+        ];
+        let v4 = vec![
+            "142.250.79.110".parse::<IpAddr>().unwrap(),
+            "0.0.0.0".parse::<IpAddr>().unwrap(),
+        ];
+        let merged = merge_ip_lists(v6, v4);
+        assert_eq!(merged.len(), 2);
+        assert!(merged[0].is_ipv6());
+        assert!(merged[1].is_ipv4());
+    }
+
+    #[test]
+    fn provider_names_match_profiles() {
+        assert_eq!(provider_name(0), "Cloudflare DoH");
+        assert_eq!(provider_name(1), "Google DoH");
+        assert_eq!(provider_name(2), "OpenDNS DoH");
+        assert_eq!(provider_name(3), "Provedor (Sistema)");
+        assert_eq!(provider_name(99), "Cloudflare DoH");
     }
 }

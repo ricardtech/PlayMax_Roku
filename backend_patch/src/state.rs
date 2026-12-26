@@ -3,6 +3,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::atomic::AtomicU8;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, RwLock};
@@ -51,6 +52,8 @@ pub struct ShortLink {
 /// Estado compartilhado da aplicação com caches Moka (SWR + compartilhado por DNS/conta) e rastreador atômico de tráfego.
 pub struct AppState {
     pub config: AppConfig,
+    /// Perfil DoH ativo (0..=3), alterável em runtime via `/api/dns/preference`.
+    pub doh_profile: Arc<AtomicU8>,
     pub http: Client,
     pub traffic: TrafficTracker,
     pub auth_cache: Cache<String, PainelAuthSession>,
@@ -65,11 +68,16 @@ pub struct AppState {
 
 impl AppState {
     pub async fn new(config: AppConfig) -> Arc<Self> {
+        let doh_profile = Arc::new(AtomicU8::new(crate::services::doh::normalize_profile(
+            config.doh_profile,
+        )));
         let http = Client::builder()
             .connect_timeout(Duration::from_millis(config.stream_connect_timeout_ms.max(12_000)))
             .pool_max_idle_per_host(64)
-            .user_agent(format!("PlayMax-TVMSX/{}", crate::config::APP_VERSION))
-            .dns_resolver(crate::services::doh::DohResolver::new(config.doh_profile))
+            .user_agent(format!("PlayMax-Roku/{}", crate::config::APP_VERSION))
+            .dns_resolver(crate::services::doh::DohResolver::from_shared(
+                doh_profile.clone(),
+            ))
             .build()
             .expect("Falha ao inicializar reqwest Client");
 
@@ -108,6 +116,7 @@ impl AppState {
 
         Arc::new(Self {
             config,
+            doh_profile,
             http,
             traffic: TrafficTracker::new(),
             auth_cache,

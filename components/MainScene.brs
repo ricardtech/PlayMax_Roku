@@ -10,8 +10,8 @@ sub init()
     m.authLoading = false
     m.versionLoading = false
     m.catalogsLoaded = false
-    m.appVersion = "7.3.1"
-    m.appVersionCode = 70301
+    m.appVersion = "8.0.0"
+    m.appVersionCode = 80000
     m.expiresAt = ""
     m.accountStatus = "Ativo"
     m.pendingRequests = 0
@@ -20,6 +20,7 @@ sub init()
 
     m.page = "home"
     m.focusArea = "sidebar"
+    m.sidebarCollapsed = false
     m.liveCat = "all"
     m.vodCat = "all"
     m.seriesCat = "all"
@@ -59,6 +60,8 @@ sub init()
     m.sideMac = m.top.findNode("sideMac")
     m.topTitle = m.top.findNode("topTitle")
     m.topClock = m.top.findNode("topClock")
+    m.topBarBg = m.top.findNode("topBarBg")
+    m.topBarLine = m.top.findNode("topBarLine")
     m.homeGroup = m.top.findNode("homeGroup")
     m.homeTitle = m.top.findNode("homeTitle")
     m.homeSub = m.top.findNode("homeSub")
@@ -130,8 +133,8 @@ sub loadLocalState()
         if rawPrefs <> "" then
             parsedPrefs = ParseJson(rawPrefs)
             if PMIsAA(parsedPrefs) then
-                if parsedPrefs.DoesExist("groupChannels") then m.prefs["groupChannels"] = parsedPrefs["groupChannels"] = true
-                if parsedPrefs.DoesExist("autoFallback") then m.prefs["autoFallback"] = parsedPrefs["autoFallback"] = true
+                if parsedPrefs.DoesExist("groupChannels") then m.prefs["groupChannels"] = parsedPrefs["groupChannels"]
+                if parsedPrefs.DoesExist("autoFallback") then m.prefs["autoFallback"] = parsedPrefs["autoFallback"]
                 if parsedPrefs.DoesExist("preferredQuality") then m.prefs["preferredQuality"] = PMToStr(parsedPrefs["preferredQuality"])
             end if
         end if
@@ -145,16 +148,52 @@ sub savePrefs()
 end sub
 
 sub reloadLocalProgress()
-    map = {}
+    localMap = {}
     reg = CreateObject("roRegistrySection", m.cfg.registrySection)
     if reg.Exists("progress") then
         raw = reg.Read("progress")
         if raw <> "" then
             parsed = ParseJson(raw)
-            if PMIsAA(parsed) then map = parsed
+            if PMIsAA(parsed) then localMap = parsed
         end if
     end if
-    m.progressMap = map
+    merged = {}
+    if PMIsAA(m.progressMap) then
+        for each k in m.progressMap
+            merged[k] = m.progressMap[k]
+        end for
+    end if
+    for each k in localMap
+        loc = localMap[k]
+        if not PMIsAA(loc) then continue for
+        cur = invalid
+        if merged.DoesExist(k) then cur = merged[k]
+        if not PMIsAA(cur) then
+            merged[k] = loc
+            continue for
+        end if
+        lt = PMFloat(PMGetAA(loc, "time", 0), 0)
+        ct = PMFloat(PMGetAA(cur, "time", 0), 0)
+        lu = PMParseTimestamp(PMGetAA(loc, "updated", 0))
+        cu = PMParseTimestamp(PMGetAA(cur, "updated", 0))
+        takeLocal = false
+        if lu > 0 and lu >= cu then
+            takeLocal = true
+        else if lu = 0 and cu = 0 and lt > ct then
+            takeLocal = true
+        else if PMGetAA(loc, "completed", false) = true and PMGetAA(cur, "completed", false) <> true then
+            takeLocal = true
+        end if
+        if takeLocal then merged[k] = loc
+    end for
+    m.progressMap = merged
+    persistProgressMap()
+end sub
+
+sub persistProgressMap()
+    reg = CreateObject("roRegistrySection", m.cfg.registrySection)
+    reg.Write("progress", FormatJson(m.progressMap))
+    reg.Flush()
 end sub
 
 function progressEntry(key as String) as Dynamic
@@ -338,6 +377,7 @@ sub handleAuth(d as Object)
     end if
     requestFavorites()
     requestProgress()
+    syncDnsPreference()
 
     if not m.appOpenedTracked then
         m.appOpenedTracked = true
@@ -594,71 +634,6 @@ function isFavSeries(s as Object) as Boolean
     return isFav("series", PMToStr(PMGetAA(s, "id", "")))
 end function
 
-sub onProgressResponse(ev as Object)
-    resp = popTask(ev)
-    if not PMIsAA(resp) or not PMGetAA(resp, "ok", false) then return
-    d = PMGetAA(resp, "parsed", invalid)
-    if PMIsAA(d) then
-        inner = PMGetAA(d, "data", invalid)
-        if PMIsAA(inner) or PMIsArray(inner) then d = inner
-        mergeServerProgress(d)
-    end if
-    if m.page = "history" or m.page = "vod" or m.page = "series" then renderCurrentPage()
-end sub
-
-sub mergeServerProgress(d as Object)
-    items = PMGetAA(d, "items", invalid)
-    if not PMIsArray(items) then
-        if PMIsAA(d) then
-            seed = []
-            for each k in d
-                v = d[k]
-                if PMIsAA(v) then
-                    if v.DoesExist("current_time") or v.DoesExist("time") then
-                        nv = cloneAA(v)
-                        if not nv.DoesExist("key") then nv["key"] = PMToStr(k)
-                        seed.Push(nv)
-                    end if
-                end if
-            end for
-            items = seed
-        end if
-    end if
-    if not PMIsArray(items) then return
-    for each it in items
-        if not PMIsAA(it) then continue for
-        tp = LCase(PMToStr(PMGetAA(it, "stream_type", PMGetAA(it, "item_type", ""))))
-        t = PMFloat(PMGetAA(it, "current_time", PMGetAA(it, "time", 0)), 0)
-        dur = PMFloat(PMGetAA(it, "duration", 0), 0)
-        if t > 86400 then t = t / 1000.0
-        if dur > 86400 then dur = dur / 1000.0
-        if t < 1 then continue for
-        sid = PMToStr(PMGetAA(it, "series_id", PMGetAA(it, "stream_id", PMGetAA(it, "item_id", ""))))
-        if sid = "0" then sid = PMToStr(PMGetAA(it, "stream_id", PMGetAA(it, "item_id", "")))
-        season = PMToStr(PMGetAA(it, "season_num", PMGetAA(it, "season", "")))
-        epnum = PMToStr(PMGetAA(it, "episode_num", PMGetAA(it, "episode", "")))
-        key = ""
-        if tp = "movie" or tp = "vod" then
-            key = "vod:" + PMToStr(PMGetAA(it, "stream_id", PMGetAA(it, "item_id", "")))
-        else if tp = "live" then
-            continue for
-        else if tp = "series" or tp = "episode" then
-            if season <> "" and epnum <> "" and season <> "0" and epnum <> "0" then
-                key = "ep:" + sid + ":" + season + ":" + epnum
-            else
-                key = "series:" + sid
-            end if
-        end if
-        if key <> "" then
-            completed = PMGetAA(it, "completed", false)
-            cur = m.progressMap[key]
-            if not PMIsAA(cur) or t > PMFloat(PMGetAA(cur, "time", 0), 0) then
-                m.progressMap[key] = { time: Int(t), duration: Int(dur), completed: completed }
-            end if
-        end if
-    end for
-end sub
-
 function cloneAA(src as Object) as Object
     out = {}
     if PMIsAA(src) then
@@ -692,6 +667,7 @@ sub showPage(page as String, focusMainFlag as Boolean)
         return
     end if
     m.page = page
+    setSidebarCollapsed(page = "live" or page = "vod" or page = "series")
     m.homeGroup.visible = (page = "home")
     m.catalogGroup.visible = (page = "live" or page = "vod" or page = "series" or page = "sports" or page = "favorites" or page = "history")
     m.activationGroup.visible = false
@@ -721,6 +697,50 @@ sub showPage(page as String, focusMainFlag as Boolean)
             m.itemList.setFocus(true)
             m.focusArea = "main"
         end if
+    end if
+end sub
+
+sub setSidebarCollapsed(collapsed as Boolean)
+    m.sidebarCollapsed = collapsed
+    vis = not collapsed
+    m.sideBg.visible = vis
+    m.sideLine.visible = vis
+    m.sideLogo.visible = vis
+    m.sidebar.visible = vis
+    m.sideVer.visible = vis
+    m.sideMac.visible = vis
+    if collapsed then
+        m.topBarBg.translation = [0, 0]
+        m.topBarBg.width = 1280
+        m.topBarLine.translation = [0, 55]
+        m.topBarLine.width = 1280
+        m.topTitle.translation = [24, 12]
+        m.topClock.translation = [1056, 14]
+        m.catTitle.translation = [24, 70]
+        m.catTitle.width = 1220
+        m.catSub.translation = [24, 116]
+        m.catSub.width = 1220
+        m.catList.translation = [24, 158]
+        m.itemList.translation = [248, 158]
+        m.posterGrid.translation = [248, 158]
+        m.detailLabel.translation = [714, 158]
+        m.detailLabel.width = 536
+    else
+        m.topBarBg.translation = [230, 0]
+        m.topBarBg.width = 1050
+        m.topBarLine.translation = [230, 55]
+        m.topBarLine.width = 1050
+        m.topTitle.translation = [252, 12]
+        m.topClock.translation = [1060, 14]
+        m.catTitle.translation = [260, 70]
+        m.catTitle.width = 960
+        m.catSub.translation = [260, 116]
+        m.catSub.width = 970
+        m.catList.translation = [246, 158]
+        m.itemList.translation = [470, 158]
+        m.posterGrid.translation = [470, 158]
+        m.detailLabel.translation = [936, 158]
+        m.detailLabel.width = 314
     end if
 end sub
 
@@ -764,6 +784,7 @@ sub restoreFocus()
 end sub
 
 sub focusSidebar()
+    if m.sidebarCollapsed then setSidebarCollapsed(false)
     m.focusArea = "sidebar"
     m.sidebar.setFocus(true)
 end sub
@@ -798,28 +819,91 @@ sub renderHome()
     m.homeTitle.text = "Olá, " + m.profileId
     exp = PMFormatDateBR(m.expiresAt)
     if exp = "" then exp = "Não informado"
-    m.homeSub.text = "Plano " + m.accountStatus + " · válido até " + exp + " · Escolha uma opção para começar."
+    m.homeSub.text = "Plano " + m.accountStatus + " · válido até " + exp + " · continue de onde parou ou explore o catálogo."
     m.catList.visible = false
-    navs = [
-        { page: "live", label: "TV ao Vivo · Canais e programação" },
-        { page: "vod", label: "Filmes · Catálogo de filmes" },
-        { page: "series", label: "Séries · Temporadas e episódios" },
-        { page: "sports", label: "Esportes · Jogos do dia" },
-        { page: "favorites", label: "Favoritos · Seus itens salvos" },
-        { page: "history", label: "Histórico · Continue de onde parou" },
-        { page: "search", label: "Buscar · Canais, filmes e séries" },
-        { page: "settings", label: "Configurações · Conta e preferências" }
-    ]
     entries = []
     labels = []
-    for each n in navs
-        entries.Push({ kind: "nav", page: PMToStr(n.page) })
-        labels.Push(PMToStr(n.label))
-    end for
+    hist = buildHistoryEntries(4)
+    if hist.Count() > 0 then
+        entries.Push({ kind: "header" })
+        labels.Push("── CONTINUAR ASSISTINDO ──")
+        for each h in hist
+            entries.Push({ kind: "history", entry: h })
+            labels.Push(historyLabel(h))
+        end for
+    end if
+    recentV = recentCatalogList(m.vods, 6)
+    entries.Push({ kind: "header" })
+    labels.Push("── FILMES RECENTES ──")
+    if recentV.Count() > 0 then
+        for each v in recentV
+            entries.Push({ kind: "vod", item: v })
+            labels.Push(homeVodLabel(v))
+        end for
+    else
+        entries.Push({ kind: "header" })
+        labels.Push("   Carregando filmes recentes...")
+    end if
+    recentS = recentCatalogList(m.series, 6)
+    entries.Push({ kind: "header" })
+    labels.Push("── SÉRIES RECENTES ──")
+    if recentS.Count() > 0 then
+        for each sr in recentS
+            entries.Push({ kind: "series", item: sr })
+            labels.Push(homeSeriesLabel(sr))
+        end for
+    else
+        entries.Push({ kind: "header" })
+        labels.Push("   Carregando séries recentes...")
+    end if
+    if PMIsArray(m.games) and m.games.Count() > 0 then
+        entries.Push({ kind: "header" })
+        labels.Push("── ESPORTES HOJE ──")
+        count = 0
+        for each g in m.games
+            if count >= 3 then exit for
+            entries.Push({ kind: "sport", item: g })
+            labels.Push("Jogo · " + PMToStr(PMGetAA(g, "time1", "Casa")) + " x " + PMToStr(PMGetAA(g, "time2", "Fora")) + " · " + PMToStr(PMGetAA(g, "horario", "")))
+            count = count + 1
+        end for
+    end if
     m.homeItems = entries
     PMSetListItems(m.homeList, labels, invalid)
     m.homeList.jumpToItem = 0
 end sub
+
+function recentCatalogList(list as Dynamic, maxItems as Integer) as Object
+    out = []
+    if not PMIsArray(list) then return out
+    for each it in list
+        if out.Count() >= maxItems then exit for
+        if PMIsAA(it) then out.Push(it)
+    end for
+    return out
+end function
+
+function homeVodLabel(v as Object) as String
+    st = "Filme · " + PMToStr(PMGetAA(v, "title", "Filme"))
+    yr = PMToStr(PMGetAA(v, "year", ""))
+    if yr <> "" then st = st + " · " + yr
+    q = PMToStr(PMGetAA(v, "quality", ""))
+    if q <> "" then st = st + " · " + q
+    key = "vod:" + PMToStr(PMGetAA(v, "id", ""))
+    pct = progressPercent(key)
+    if pct > 0 and pct < 100 then st = st + " · " + pct.ToStr() + "%"
+    return st
+end function
+
+function homeSeriesLabel(sr as Object) as String
+    st = "Série · " + PMToStr(PMGetAA(sr, "title", "Série"))
+    q = PMToStr(PMGetAA(sr, "quality", ""))
+    if q <> "" then st = st + " · " + q
+    e = latestEpisodeEntryForSeries(sr)
+    if e <> invalid then
+        st = st + " · T" + PMToStr(PMGetAA(e, "season", "1")) + "E" + PMToStr(PMGetAA(e, "episode_num", "1")) + " " + progressPercent(PMToStr(PMGetAA(e, "progressKey", ""))).ToStr() + "%"
+    end if
+    return st
+end function
 
 sub renderLive()
     m.catTitle.text = "TV ao Vivo"
@@ -904,10 +988,14 @@ end function
 
 function channelPlaysToday(ch as Object) as Boolean
     if not PMIsArray(m.games) then return false
-    nm = LCase(PMToStr(PMGetAA(ch, "name", "")))
+    nm = normChannelName(PMToStr(PMGetAA(ch, "name", "")))
     for each g in m.games
-        t1 = LCase(PMToStr(PMGetAA(g, "time1", "")))
-        t2 = LCase(PMToStr(PMGetAA(g, "time2", "")))
+        for each bn in gameBroadcasterNames(g)
+            b = normChannelName(PMToStr(bn))
+            if b <> "" and (Instr(1, nm, b) > 0 or Instr(1, b, nm) > 0) then return true
+        end for
+        t1 = normChannelName(PMToStr(PMGetAA(g, "time1", "")))
+        t2 = normChannelName(PMToStr(PMGetAA(g, "time2", "")))
         if t1 <> "" and Instr(1, nm, t1) > 0 then return true
         if t2 <> "" and Instr(1, nm, t2) > 0 then return true
     end for
@@ -920,6 +1008,7 @@ sub renderVod()
     cats = []
     labels = []
     cats.Push({ id: "all", name: "Todos" })
+    cats.Push({ id: "history", name: "Continuar assistindo" })
     cats.Push({ id: "favorites", name: "Favoritos" })
     for each c in m.vodCats
         cats.Push({ id: PMToStr(PMGetAA(c, "id", "")), name: PMToStr(PMGetAA(c, "name", PMToStr(PMGetAA(c, "id", "")))) })
@@ -940,6 +1029,9 @@ sub renderVod()
             keep = true
         else if m.vodCat = "favorites" then
             keep = isFavVod(v)
+        else if m.vodCat = "history" then
+            pe = progressEntry("vod:" + PMToStr(PMGetAA(v, "id", "")))
+            keep = (pe <> invalid and PMFloat(PMGetAA(pe, "time", 0), 0) >= 1)
         else
             keep = (PMToStr(PMGetAA(v, "category_id", "")) = m.vodCat)
         end if
@@ -983,6 +1075,7 @@ sub renderSeries()
     cats = []
     labels = []
     cats.Push({ id: "all", name: "Todos" })
+    cats.Push({ id: "history", name: "Continuar assistindo" })
     cats.Push({ id: "favorites", name: "Favoritos" })
     for each c in m.seriesCats
         cats.Push({ id: PMToStr(PMGetAA(c, "id", "")), name: PMToStr(PMGetAA(c, "name", PMToStr(PMGetAA(c, "id", "")))) })
@@ -1003,6 +1096,8 @@ sub renderSeries()
             keep = true
         else if m.seriesCat = "favorites" then
             keep = isFavSeries(s)
+        else if m.seriesCat = "history" then
+            keep = (latestEpisodeEntryForSeries(s) <> invalid or progressEntry("series:" + PMToStr(PMGetAA(s, "id", ""))) <> invalid)
         else
             keep = (PMToStr(PMGetAA(s, "category_id", "")) = m.seriesCat)
         end if
@@ -1012,8 +1107,15 @@ sub renderSeries()
     itemLabels = []
     for each s in items
         st = PMToStr(PMGetAA(s, "title", "Série"))
-        pct = progressPercent("series:" + PMToStr(PMGetAA(s, "id", "")))
-        if pct > 0 and pct < 100 then st = st + " · " + pct.ToStr() + "%"
+        epEntry = latestEpisodeEntryForSeries(s)
+        if epEntry <> invalid then
+            st = st + " · T" + PMToStr(PMGetAA(epEntry, "season", "1")) + "E" + PMToStr(PMGetAA(epEntry, "episode_num", "1"))
+            pctEp = progressPercent(PMToStr(PMGetAA(epEntry, "progressKey", "")))
+            if pctEp > 0 and pctEp < 100 then st = st + " · " + pctEp.ToStr() + "%"
+        else
+            pct = progressPercent("series:" + PMToStr(PMGetAA(s, "id", "")))
+            if pct > 0 and pct < 100 then st = st + " · " + pct.ToStr() + "%"
+        end if
         if isFavSeries(s) then st = st + " · FAV"
         itemLabels.Push(st)
     end for
@@ -1075,17 +1177,18 @@ sub renderSports()
         sc1 = PMToStr(PMGetAA(g, "placar_time1", ""))
         sc2 = PMToStr(PMGetAA(g, "placar_time2", ""))
         if sc1 <> "" or sc2 <> "" then st = st + " · " + sc1 + " x " + sc2
+        bcs = gameBroadcasterNames(g)
+        if bcs.Count() > 0 then st = st + " · " + joinArray(bcs, ", ")
         labels.Push(st)
     end for
     if labels.Count() = 0 then labels.Push("Nenhum jogo encontrado para hoje")
-    m.catSub.text = items.Count().ToStr() + " jogos · OK tenta abrir o canal do time"
+    m.catSub.text = items.Count().ToStr() + " jogos · OK abre direto o canal transmissor"
     PMSetListItems(m.itemList, labels, invalid)
     m.itemList.jumpToItem = 0
     if items.Count() > 0 then showSportDetail(items[0]) else m.detailLabel.text = "Sem jogos hoje."
 end sub
 
 sub renderFavorites()
-    m.catTitle.text = "Favoritos"
     m.catTitle.text = "Favoritos"
     m.catList.visible = false
     entries = []
@@ -1119,54 +1222,236 @@ end sub
 sub renderHistory()
     m.catTitle.text = "Histórico & Continuar"
     m.catList.visible = false
-    reloadLocalProgress()
-    entries = []
+    entries = buildHistoryEntries(0)
     labels = []
-    lastCh = findChannel(m.lastChannelId)
-    if lastCh <> invalid then
-        entries.Push({ kind: "live", item: lastCh })
-        labels.Push("TV · " + PMToStr(PMGetAA(lastCh, "name", "Canal")) + " · último canal")
-    end if
-    for each v in m.vods
-        key = "vod:" + PMToStr(PMGetAA(v, "id", ""))
-        e = progressEntry(key)
-        if e <> invalid and PMFloat(PMGetAA(e, "time", 0), 0) >= 1 then
-            entries.Push({ kind: "vod", item: v })
-            labels.Push("Filme · " + PMToStr(PMGetAA(v, "title", "Filme")) + " · " + PMFormatTime(PMFloat(PMGetAA(e, "time", 0), 0)) + " / " + PMFormatTime(PMFloat(PMGetAA(e, "duration", 0), 0)) + " · " + progressPercent(key).ToStr() + "%")
-        end if
-    end for
-    for each s in m.series
-        sid = PMToStr(PMGetAA(s, "id", ""))
-        found = false
-        for each k in m.progressMap
-            ks = PMToStr(k)
-            if Left(ks, 3) = "ep:" then
-                parts = ks.Split(":")
-                if parts.Count() >= 4 and PMToStr(parts[1]) = sid then
-                    e = m.progressMap[k]
-                    if PMIsAA(e) and PMFloat(PMGetAA(e, "time", 0), 0) >= 1 then
-                        entries.Push({ kind: "episode", series: s, series_id: sid, season: PMToStr(parts[2]), episode_num: PMToStr(parts[3]), time: PMGetAA(e, "time", 0), duration: PMGetAA(e, "duration", 0) })
-                        labels.Push("Série · " + PMToStr(PMGetAA(s, "title", "")) + " T" + PMToStr(parts[2]) + "E" + PMToStr(parts[3]) + " · " + progressPercent(ks).ToStr() + "%")
-                        found = true
-                    end if
-                end if
-            end if
-        end for
-        if not found then
-            e = progressEntry("series:" + sid)
-            if e <> invalid and PMFloat(PMGetAA(e, "time", 0), 0) >= 1 then
-                entries.Push({ kind: "series", item: s })
-                labels.Push("Série · " + PMToStr(PMGetAA(s, "title", "")) + " · " + progressPercent("series:" + sid).ToStr() + "%")
-            end if
-        end if
+    for each e in entries
+        labels.Push(historyLabel(e))
     end for
     m.historyItems = entries
-    if labels.Count() = 0 then labels.Push("Nenhum histórico ainda")
-    m.catSub.text = "Continue de onde parou"
+    if labels.Count() = 0 then labels.Push("Nenhum histórico ainda · reproduza um filme, série ou canal")
+    m.catSub.text = entries.Count().ToStr() + " itens · sincronizado com sua conta (outros aparelhos)"
     PMSetListItems(m.itemList, labels, invalid)
     m.itemList.jumpToItem = 0
-    m.detailLabel.text = "Selecione um item para continuar de onde parou."
+    m.detailLabel.text = "Selecione um item e pressione OK para continuar exatamente de onde parou."
+    if entries.Count() > 0 then showHistoryDetail(entries[0])
 end sub
+
+function historyLabel(entry as Object) as String
+    tp = PMToStr(PMGetAA(entry, "kind", ""))
+    if tp = "live" then
+        return "TV · " + PMToStr(PMGetAA(PMGetAA(entry, "item", {}), "name", "Canal")) + " · último canal"
+    else if tp = "vod" then
+        v = PMGetAA(entry, "item", {})
+        key = "vod:" + PMToStr(PMGetAA(v, "id", ""))
+        pr = progressPercent(key)
+        suffix = pr.ToStr() + "%"
+        if PMGetAA(entry, "completed", false) = true then suffix = "assistido"
+        return "Continuar · Filme · " + PMToStr(PMGetAA(v, "title", "Filme")) + " · " + PMFormatTime(PMFloat(PMGetAA(entry, "time", 0), 0)) + " / " + PMFormatTime(PMFloat(PMGetAA(entry, "duration", 0), 0)) + " · " + suffix
+    else if tp = "episode" then
+        sr = PMGetAA(entry, "series", {})
+        pr = progressPercent("ep:" + PMToStr(PMGetAA(entry, "series_id", "")) + ":" + PMToStr(PMGetAA(entry, "season", "1")) + ":" + PMToStr(PMGetAA(entry, "episode_num", "1")))
+        suffix = pr.ToStr() + "%"
+        if PMGetAA(entry, "completed", false) = true then suffix = "assistido"
+        return "Continuar · Série · " + PMToStr(PMGetAA(sr, "title", "Série")) + " T" + PMToStr(PMGetAA(entry, "season", "1")) + "E" + PMToStr(PMGetAA(entry, "episode_num", "1")) + " · " + PMFormatTime(PMFloat(PMGetAA(entry, "time", 0), 0)) + " · " + suffix
+    else if tp = "series" then
+        sr = PMGetAA(entry, "item", {})
+        return "Série · " + PMToStr(PMGetAA(sr, "title", "Série")) + " · " + progressPercent("series:" + PMToStr(PMGetAA(sr, "id", ""))).ToStr() + "%"
+    end if
+    return "Item"
+end function
+
+sub onProgressResponse(ev as Object)
+    resp = popTask(ev)
+    if not PMIsAA(resp) or not PMGetAA(resp, "ok", false) then return
+    d = PMGetAA(resp, "parsed", invalid)
+    if PMIsAA(d) then
+        inner = PMGetAA(d, "data", invalid)
+        if PMIsAA(inner) or PMIsArray(inner) then d = inner
+        mergeServerProgress(d)
+    end if
+    if m.page = "history" or m.page = "vod" or m.page = "series" or m.page = "home" then renderCurrentPage()
+end sub
+
+sub mergeServerProgress(d as Object)
+    if d = invalid then return
+    items = PMGetAA(d, "items", invalid)
+    if not PMIsArray(items) then
+        if PMIsArray(d) then
+            items = d
+        else if PMIsAA(d) then
+            seed = []
+            for each k in d
+                v = d[k]
+                if PMIsAA(v) then
+                    if v.DoesExist("current_time") or v.DoesExist("time") then
+                        nv = cloneAA(v)
+                        if not nv.DoesExist("key") then nv["key"] = PMToStr(k)
+                        seed.Push(nv)
+                    end if
+                end if
+            end for
+            items = seed
+        end if
+    end if
+    if not PMIsArray(items) then return
+    for each it in items
+        if not PMIsAA(it) then continue for
+        tp = LCase(PMToStr(PMGetAA(it, "stream_type", PMGetAA(it, "item_type", ""))))
+        t = PMFloat(PMGetAA(it, "current_time", PMGetAA(it, "time", 0)), 0)
+        dur = PMFloat(PMGetAA(it, "duration", 0), 0)
+        if dur > 100000 or t > 86400 then
+            t = t / 1000.0
+            if dur > 0 then dur = dur / 1000.0
+        end if
+        if t < 1 then continue for
+        sid = PMToStr(PMGetAA(it, "series_id", PMGetAA(it, "stream_id", PMGetAA(it, "item_id", ""))))
+        if sid = "0" then sid = PMToStr(PMGetAA(it, "stream_id", PMGetAA(it, "item_id", "")))
+        season = PMToStr(PMGetAA(it, "season_num", PMGetAA(it, "season", "")))
+        epnum = PMToStr(PMGetAA(it, "episode_num", PMGetAA(it, "episode", "")))
+        key = ""
+        if tp = "movie" or tp = "vod" then
+            key = "vod:" + PMToStr(PMGetAA(it, "stream_id", PMGetAA(it, "item_id", "")))
+        else if tp = "live" then
+            continue for
+        else if tp = "series" or tp = "episode" then
+            if season <> "" and epnum <> "" and season <> "0" and epnum <> "0" then
+                key = "ep:" + sid + ":" + season + ":" + epnum
+            else
+                key = "series:" + sid
+            end if
+        end if
+        if key = "" then continue for
+        completed = PMGetAA(it, "completed", false) = true
+        srvUpdated = PMParseTimestamp(progressUpdatedRaw(it))
+        cur = invalid
+        if m.progressMap.DoesExist(key) then cur = m.progressMap[key]
+        take = false
+        if not PMIsAA(cur) then
+            take = true
+        else
+            curTime = PMFloat(PMGetAA(cur, "time", 0), 0)
+            curUpdated = PMParseTimestamp(PMGetAA(cur, "updated", 0))
+            if srvUpdated > 0 and srvUpdated >= curUpdated then
+                take = true
+            else if srvUpdated = 0 and (curUpdated = 0 and t > curTime) then
+                take = true
+            else if completed and PMGetAA(cur, "completed", false) <> true then
+                take = true
+            end if
+        end if
+        if take then
+            entry = { time: Int(t), duration: Int(dur), completed: completed, updated: srvUpdated }
+            if srvUpdated = 0 then entry["updated"] = PMNowEpoch()
+            title = PMToStr(PMGetAA(it, "title", PMGetAA(it, "stream_title", "")))
+            if title <> "" then entry["title"] = title
+            m.progressMap[key] = entry
+        end if
+    end for
+    persistProgressMap()
+end sub
+
+function progressUpdatedRaw(it as Object) as Dynamic
+    for each k in ["updated", "updated_at", "updatedAt", "last_watched", "lastWatched", "watched_at", "last_updated", "lastUpdated"]
+        v = PMGetAA(it, k, invalid)
+        if v <> invalid and PMToStr(v) <> "" then return v
+    end for
+    return 0
+end function
+
+function buildHistoryEntries(maxCount as Integer) as Object
+    entries = []
+    lastCh = findChannel(m.lastChannelId)
+    if lastCh <> invalid then
+        entries.Push({ kind: "live", item: lastCh, updated: 0 })
+    end if
+    seenSeries = {}
+    if PMIsAA(m.progressMap) then
+        for each key in m.progressMap
+            ks = PMToStr(key)
+            e = m.progressMap[key]
+            if not PMIsAA(e) then continue for
+            t = PMFloat(PMGetAA(e, "time", 0), 0)
+            if t < 1 then continue for
+            dur = PMFloat(PMGetAA(e, "duration", 0), 0)
+            completed = PMGetAA(e, "completed", false) = true
+            upd = PMParseTimestamp(PMGetAA(e, "updated", 0))
+            entry = invalid
+            if Left(ks, 4) = "vod:" then
+                vid = Mid(ks, 5)
+                v = findVod(vid)
+                if v <> invalid then
+                    entry = { kind: "vod", item: v, time: t, duration: dur, completed: completed, updated: upd }
+                else
+                    ttl = PMToStr(PMGetAA(e, "title", ""))
+                    if ttl <> "" then entry = { kind: "vod_missing", title: ttl, time: t, duration: dur, completed: completed, updated: upd }
+                end if
+            else if Left(ks, 3) = "ep:" then
+                parts = ks.Split(":")
+                if parts.Count() >= 4 then
+                    sid = PMToStr(parts[1])
+                    sr = findSeries(sid)
+                    if sr <> invalid then
+                        entry = { kind: "episode", series: sr, series_id: sid, season: PMToStr(parts[2]), episode_num: PMToStr(parts[3]), time: t, duration: dur, completed: completed, updated: upd, progressKey: ks }
+                        seenSeries[sid] = true
+                    end if
+                end if
+            else if Left(ks, 7) = "series:" then
+                sid = Mid(ks, 8)
+                sr = findSeries(sid)
+                if sr <> invalid and not seenSeries.DoesExist(sid) then
+                    entry = { kind: "series", item: sr, time: t, duration: dur, completed: completed, updated: upd }
+                end if
+            end if
+            if entry <> invalid then entries.Push(entry)
+        end for
+    end if
+    ' Ordena por atualização mais recente (mantém último canal no topo se não houver progresso).
+    if entries.Count() > 1 then
+        for i = 1 to entries.Count() - 1
+            cur = entries[i]
+            curU = PMParseTimestamp(PMGetAA(cur, "updated", 0))
+            j = i - 1
+            while j >= 0
+                prevU = PMParseTimestamp(PMGetAA(entries[j], "updated", 0))
+                if prevU >= curU then exit while
+                entries[j + 1] = entries[j]
+                j = j - 1
+            end while
+            entries[j + 1] = cur
+        end for
+    end if
+    if maxCount > 0 and entries.Count() > maxCount then
+        out = []
+        for i = 0 to maxCount - 1
+            out.Push(entries[i])
+        end for
+        return out
+    end if
+    return entries
+end function
+
+function latestEpisodeEntryForSeries(sr as Object) as Dynamic
+    if not PMIsAA(sr) or not PMIsAA(m.progressMap) then return invalid
+    sid = PMToStr(PMGetAA(sr, "id", ""))
+    best = invalid
+    bestU = -1
+    for each key in m.progressMap
+        ks = PMToStr(key)
+        if Left(ks, 3) <> "ep:" then continue for
+        parts = ks.Split(":")
+        if parts.Count() < 4 or PMToStr(parts[1]) <> sid then continue for
+        e = m.progressMap[key]
+        if not PMIsAA(e) then continue for
+        if PMFloat(PMGetAA(e, "time", 0), 0) < 1 then continue for
+        if PMGetAA(e, "completed", false) = true then continue for
+        u = PMParseTimestamp(PMGetAA(e, "updated", 0))
+        if u >= bestU then
+            bestU = u
+            best = { kind: "episode", series: sr, series_id: sid, season: PMToStr(parts[2]), episode_num: PMToStr(parts[3]), time: PMGetAA(e, "time", 0), duration: PMGetAA(e, "duration", 0), completed: PMGetAA(e, "completed", false), updated: u, progressKey: ks }
+        end if
+    end for
+    return best
+end function
 
 sub renderSearch()
     m.catList.visible = false
@@ -1232,11 +1517,22 @@ sub renderSettings()
     right = right + "Agrupamento de canais: " + prefLabel("groupChannels", "Inteligente", "Desativado") + Chr(10)
     right = right + "Qualidade preferida: " + prefLabel("preferredQuality", "FHD", "Automática") + Chr(10)
     right = right + "Troca automática de fonte: " + prefLabel("autoFallback", "Ativada", "Desativada") + Chr(10) + Chr(10)
+    right = right + "DNS ANTI-BLOQUEIO" + Chr(10)
+    right = right + "Perfil atual: " + PMDnsProfileLabel(m.cfg.dnsProfile) + Chr(10)
+    right = right + "Provedor: " + PMDnsProfileName(m.cfg.dnsProfile) + Chr(10)
+    right = right + "Resolução: IPv4 + IPv6 (dual-stack)" + Chr(10) + Chr(10)
     right = right + "Favoritos: " + m.favorites.Count().ToStr() + Chr(10)
     right = right + "Itens no histórico: " + m.progressMap.Count().ToStr()
     m.settingsRight.text = right
 
-    PMSetListItems(m.settingsList, ["Alternar agrupamento de canais", "Alternar qualidade preferida", "Alternar troca automática de fonte", "Limpar dados locais"], invalid)
+    actions = [
+        "Alternar agrupamento de canais",
+        "Alternar qualidade preferida",
+        "Alternar troca automática de fonte",
+        "Mudar DNS (" + PMDnsProfileName(m.cfg.dnsProfile) + ")",
+        "Limpar dados locais"
+    ]
+    PMSetListItems(m.settingsList, actions, invalid)
     m.settingsList.jumpToItem = 0
 end sub
 
@@ -1270,6 +1566,9 @@ sub onSettingsSelected(ev as Object)
         savePrefs()
         renderSettings()
     else if idx = 3 then
+        cycleDnsProfile()
+        renderSettings()
+    else if idx = 4 then
         reg = CreateObject("roRegistrySection", m.cfg.registrySection)
         if reg.Exists("progress") then reg.Delete("progress")
         if reg.Exists("watched_live") then reg.Delete("watched_live")
@@ -1280,6 +1579,33 @@ sub onSettingsSelected(ev as Object)
     end if
     m.settingsList.setFocus(true)
     m.focusArea = "main"
+end sub
+
+sub cycleDnsProfile()
+    cur = PMInt(PMDnsNormalize(m.cfg.dnsProfile), 0)
+    nxt = ((cur + 1) mod 4).ToStr()
+    m.cfg.dnsProfile = PMDnsNormalize(nxt)
+    reg = CreateObject("roRegistrySection", m.cfg.registrySection)
+    reg.Write("dns_profile", m.cfg.dnsProfile)
+    reg.Flush()
+    syncDnsPreference()
+end sub
+
+sub syncDnsPreference()
+    if m.cfg = invalid or m.cfg.backendBase = "" then return
+    body = { device_id: m.device.mac, profile: PMInt(PMDnsNormalize(m.cfg.dnsProfile), 0) }
+    url = PMBuildUrl(m.cfg.backendBase, "/api/dns/preference", invalid)
+    PMApiPost(m.top, "onDnsPreferenceResponse", url, PMApiHeaders(m.cfg, m.device), FormatJson(body), { type: "dns_preference" })
+end sub
+
+sub onDnsPreferenceResponse(ev as Object)
+    task = ev.GetRoSGNode()
+    if task = invalid then return
+    try
+        m.top.removeChild(task)
+    catch e
+        print "removeChild dns: "; e
+    end try
 end sub
 
 ' ---------- Detalhes / foco em itens ----------
@@ -1420,8 +1746,14 @@ sub showSportDetail(g as Object)
     txt = PMToStr(PMGetAA(g, "time1", "Casa")) + " x " + PMToStr(PMGetAA(g, "time2", "Fora")) + Chr(10)
     txt = txt + "Competição: " + PMToStr(PMGetAA(g, "competicao", "—")) + Chr(10)
     txt = txt + "Horário: " + PMToStr(PMGetAA(g, "horario", "—")) + " · Status: " + PMToStr(PMGetAA(g, "status", "—")) + Chr(10)
-    txt = txt + "Placar: " + PMToStr(PMGetAA(g, "placar_time1", "-")) + " x " + PMToStr(PMGetAA(g, "placar_time2", "-")) + Chr(10) + Chr(10)
-    txt = txt + "Pressione OK para abrir o canal correspondente ao time, quando disponível na grade."
+    txt = txt + "Placar: " + PMToStr(PMGetAA(g, "placar_time1", "-")) + " x " + PMToStr(PMGetAA(g, "placar_time2", "-")) + Chr(10)
+    bcs = gameBroadcasterNames(g)
+    if bcs.Count() > 0 then
+        txt = txt + "Transmissão: " + joinArray(bcs, ", ") + Chr(10)
+    else
+        txt = txt + "Transmissão: não informada" + Chr(10)
+    end if
+    txt = txt + Chr(10) + "Pressione OK para abrir diretamente o canal transmissor."
     m.detailLabel.text = txt
 end sub
 
@@ -1436,7 +1768,11 @@ sub showHistoryDetail(entry as Object)
     else if tp = "episode" then
         s = PMGetAA(entry, "series", {})
         txt = PMToStr(PMGetAA(s, "title", "Série")) + " · T" + PMToStr(PMGetAA(entry, "season", "1")) + "E" + PMToStr(PMGetAA(entry, "episode_num", "1")) + Chr(10)
-        txt = txt + "Parou em " + PMFormatTime(PMFloat(PMGetAA(entry, "time", 0), 0)) + " de " + PMFormatTime(PMFloat(PMGetAA(entry, "duration", 0), 0)) + "." + Chr(10) + Chr(10) + "Pressione OK para retomar este episódio."
+        txt = txt + "Parou em " + PMFormatTime(PMFloat(PMGetAA(entry, "time", 0), 0)) + " de " + PMFormatTime(PMFloat(PMGetAA(entry, "duration", 0), 0)) + "." + Chr(10) + Chr(10) + "Pressione OK para retomar este episódio no ponto salvo."
+        m.detailLabel.text = txt
+    else if tp = "vod_missing" then
+        txt = PMToStr(PMGetAA(entry, "title", "Filme")) + Chr(10)
+        txt = txt + "Parou em " + PMFormatTime(PMFloat(PMGetAA(entry, "time", 0), 0)) + " de " + PMFormatTime(PMFloat(PMGetAA(entry, "duration", 0), 0)) + "." + Chr(10) + Chr(10) + "Este título ainda não está disponível no catálogo deste aparelho."
         m.detailLabel.text = txt
     end if
 end sub
@@ -1453,7 +1789,17 @@ sub onItemSelected(ev as Object)
         if m.seriesView = "episodes" then
             if idx < m.seriesEpisodes.Count() then openEpisode(m.seriesDetail, m.seriesEpisodes[idx])
         else
-            if idx < m.seriesItems.Count() then openSeries(m.seriesItems[idx])
+            if idx < m.seriesItems.Count() then
+                sr = m.seriesItems[idx]
+                if m.seriesCat = "history" then
+                    he = latestEpisodeEntryForSeries(sr)
+                    if he <> invalid then
+                        openHistoryEntry(he)
+                        return
+                    end if
+                end if
+                openSeries(sr)
+            end if
         end if
     else if m.page = "sports" then
         if idx < m.sportItems.Count() then openSport(m.sportItems[idx])
@@ -1473,6 +1819,14 @@ sub onHomeSelected(ev as Object)
         openChannel(PMGetAA(e, "item", invalid))
     else if kind = "vod" then
         openVod(PMGetAA(e, "item", invalid))
+    else if kind = "series" then
+        sr = PMGetAA(e, "item", invalid)
+        he = latestEpisodeEntryForSeries(sr)
+        if he <> invalid then openHistoryEntry(he) else openSeries(sr)
+    else if kind = "sport" then
+        openSport(PMGetAA(e, "item", invalid))
+    else if kind = "history" then
+        openHistoryEntry(PMGetAA(e, "entry", invalid))
     else if kind = "nav" then
         page = PMToStr(PMGetAA(e, "page", ""))
         selectSidebar(page)
@@ -1682,25 +2036,38 @@ sub openEpisode(sd as Dynamic, ep as Dynamic)
 end sub
 
 sub openSport(g as Object)
-    target = PMToStr(PMGetAA(g, "time1", ""))
-    if target = "" then target = PMToStr(PMGetAA(g, "time2", ""))
-    if target = "" then
-        m.catSub.text = "Jogo sem times informados."
-        return
+    if not PMIsAA(g) then return
+    cid = PMToStr(PMGetAA(g, "channel_id", ""))
+    if cid <> "" then
+        ch = findChannel(cid)
+        if ch <> invalid then
+            openChannel(ch)
+            return
+        end if
     end if
-    for each ch in m.channels
-        if PMContains(PMToStr(PMGetAA(ch, "name", "")), target) then
+    broadcasters = gameBroadcasterNames(g)
+    for each nm in broadcasters
+        ch = findChannelByName(PMToStr(nm))
+        if ch <> invalid then
             openChannel(ch)
             return
         end if
     end for
-    for each ch in m.channels
-        t2 = PMToStr(PMGetAA(g, "time2", ""))
-        if t2 <> "" and PMContains(PMToStr(PMGetAA(ch, "name", "")), t2) then
-            openChannel(ch)
-            return
+    t1 = PMToStr(PMGetAA(g, "time1", ""))
+    t2 = PMToStr(PMGetAA(g, "time2", ""))
+    for each team in [t1, t2]
+        if team <> "" then
+            ch = findChannelByName(team)
+            if ch <> invalid then
+                openChannel(ch)
+                return
+            end if
         end if
     end for
+    target = t1
+    if target = "" then target = t2
+    if broadcasters.Count() > 0 then target = joinArray(broadcasters, ", ")
+    if target = "" then target = "times informados"
     m.detailLabel.text = "Nenhum canal da grade atual corresponde a " + target + ". Verifique a categoria Esportes em TV ao Vivo."
 end sub
 
@@ -1710,6 +2077,8 @@ sub openHistoryEntry(entry as Object)
         openChannel(PMGetAA(entry, "item", invalid))
     else if kind = "vod" then
         openVod(PMGetAA(entry, "item", invalid))
+    else if kind = "vod_missing" then
+        m.detailLabel.text = "Título indisponível no catálogo no momento. Tente novamente após o catálogo carregar."
     else if kind = "series" then
         openSeries(PMGetAA(entry, "item", invalid))
     else if kind = "episode" then
@@ -1734,6 +2103,56 @@ function findChannel(id as String) as Dynamic
     return invalid
 end function
 
+function findVod(id as String) as Dynamic
+    if id = "" then return invalid
+    for each v in m.vods
+        if PMToStr(PMGetAA(v, "id", "")) = id then return v
+    end for
+    return invalid
+end function
+
+function findSeries(id as String) as Dynamic
+    if id = "" then return invalid
+    for each sr in m.series
+        if PMToStr(PMGetAA(sr, "id", "")) = id then return sr
+    end for
+    return invalid
+end function
+
+function findChannelByName(nm as String) as Dynamic
+    target = normChannelName(nm)
+    if target = "" then return invalid
+    for each ch in m.channels
+        cn = normChannelName(PMToStr(PMGetAA(ch, "name", "")))
+        if cn <> "" and (Instr(1, cn, target) > 0 or Instr(1, target, cn) > 0) then return ch
+    end for
+    return invalid
+end function
+
+function normChannelName(nm as String) as String
+    s = UCase(nm).Trim()
+    for each suf in [" FHD", " HD", " SD", " 4K", "FHD", "HD", "SD", "4K"]
+        if Right(s, Len(suf)) = suf then s = Left(s, Len(s) - Len(suf)).Trim()
+    end for
+    return s
+end function
+
+function gameBroadcasterNames(g as Object) as Object
+    out = []
+    cs = PMGetAA(g, "canais", invalid)
+    if PMIsArray(cs) then
+        for each c in cs
+            if PMIsAA(c) then
+                nm = PMToStr(PMGetAA(c, "nome", PMGetAA(c, "name", "")))
+                if nm <> "" then out.Push(nm)
+            else if PMToStr(c) <> "" then
+                out.Push(PMToStr(c))
+            end if
+        end for
+    end if
+    return out
+end function
+
 ' ---------- Player ----------
 sub launchPlayer(item as Object)
     if not PMIsAA(item) then return
@@ -1749,6 +2168,7 @@ sub onPlayerClosed(ev as Object)
     if m.authenticated then
         showPage(m.page, true)
         requestFavorites()
+        requestProgress()
     else
         showActivationFallback()
     end if
@@ -1871,6 +2291,19 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
     end if
     if key = "back" then
         if m.page = "activation" then return true
+        if m.sidebarCollapsed then
+            if m.page = "series" and m.seriesView = "episodes" then
+                m.seriesView = "list"
+                m.seriesDetail = invalid
+                renderSeries()
+                m.focusArea = "main"
+                m.itemList.setFocus(true)
+                return true
+            end if
+            setSidebarCollapsed(false)
+            focusSidebar()
+            return true
+        end if
         if m.page = "series" and m.seriesView = "episodes" then
             m.seriesView = "list"
             m.seriesDetail = invalid
@@ -1966,6 +2399,7 @@ sub onCatSelected(ev as Object)
     else if m.page = "vod" then
         cats = []
         cats.Push({ id: "all", name: "Todos" })
+        cats.Push({ id: "history", name: "Continuar assistindo" })
         cats.Push({ id: "favorites", name: "Favoritos" })
         for each c in m.vodCats
             cats.Push(c)
@@ -1976,6 +2410,7 @@ sub onCatSelected(ev as Object)
     else if m.page = "series" then
         cats = []
         cats.Push({ id: "all", name: "Todos" })
+        cats.Push({ id: "history", name: "Continuar assistindo" })
         cats.Push({ id: "favorites", name: "Favoritos" })
         for each c in m.seriesCats
             cats.Push(c)

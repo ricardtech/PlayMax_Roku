@@ -1,7 +1,8 @@
 diff --git a/src/config.rs b/src/config.rs
+index 762239d..6574eee 100644
 --- a/src/config.rs
 +++ b/src/config.rs
-@@ -25,6 +25,8 @@
+@@ -25,6 +25,8 @@ pub struct AppConfig {
      pub shortener_storage_path: String,
      pub stream_connect_timeout_ms: u64,
      pub stream_failover_retries: usize,
@@ -10,7 +11,7 @@ diff --git a/src/config.rs b/src/config.rs
  }
  
  impl AppConfig {
-@@ -68,6 +70,12 @@
+@@ -68,6 +70,12 @@ impl AppConfig {
              .and_then(|v| v.parse::<usize>().ok())
              .unwrap_or(2);
  
@@ -23,7 +24,7 @@ diff --git a/src/config.rs b/src/config.rs
          Self {
              port,
              public_msx_url,
-@@ -77,6 +85,7 @@
+@@ -77,6 +85,7 @@ impl AppConfig {
              shortener_storage_path,
              stream_connect_timeout_ms,
              stream_failover_retries,
@@ -32,28 +33,40 @@ diff --git a/src/config.rs b/src/config.rs
      }
  }
 diff --git a/src/main.rs b/src/main.rs
+index aaead72..512ce13 100644
 --- a/src/main.rs
 +++ b/src/main.rs
-@@ -89,6 +89,8 @@
+@@ -89,6 +89,13 @@ async fn main() {
          .route("/api/telemetry/device", post(routes::telemetry::report_device))
          .route("/api/telemetry/error", post(routes::telemetry::report_error))
          .route("/api/telemetry/devices", get(routes::telemetry::list_devices))
 +        // Resolução DNS Anti-Bloqueio (DoH) para canais/player Roku
 +        .route("/api/dns/resolve", get(routes::dns_resolve::resolve_dns))
++        .route(
++            "/api/dns/preference",
++            get(routes::dns_resolve::get_dns_preference)
++                .post(routes::dns_resolve::set_dns_preference),
++        )
          // Proxy com Auto-Failover & Tráfego
          .route("/proxy/stream", get(routes::proxy::stream_proxy))
          .route("/api/traffic", get(routes::traffic::get_traffic))
 diff --git a/src/routes/dns_resolve.rs b/src/routes/dns_resolve.rs
 new file mode 100644
+index 0000000..9a2d208
 --- /dev/null
 +++ b/src/routes/dns_resolve.rs
-@@ -0,0 +1,52 @@
-+use axum::extract::Query;
-+use axum::Json;
+@@ -0,0 +1,112 @@
++use axum::{
++    extract::{Query, State},
++    Json,
++};
 +use serde::Deserialize;
 +use serde_json::{json, Value};
++use std::sync::atomic::Ordering;
++use std::sync::Arc;
 +
 +use crate::services::doh;
++use crate::state::AppState;
 +
 +#[derive(Debug, Deserialize)]
 +pub struct DnsResolveQuery {
@@ -62,22 +75,51 @@ new file mode 100644
 +    pub record_type: Option<String>,
 +}
 +
-+/// Resolve um host via DoH para fins de diagnóstico/cache do canal Roku.
++#[derive(Debug, Deserialize)]
++pub struct DnsPreferenceQuery {
++    pub device_id: Option<String>,
++}
++
++#[derive(Debug, Deserialize)]
++pub struct DnsPreferencePayload {
++    pub device_id: Option<String>,
++    pub profile: u8,
++}
++
++fn dns_profiles_json() -> Value {
++    json!([
++        { "id": 0, "name": "Cloudflare DoH", "description": "DNS Anti-Bloqueio (padrão)" },
++        { "id": 1, "name": "Google DoH", "description": "DNS Anti-Bloqueio" },
++        { "id": 2, "name": "OpenDNS DoH", "description": "DNS Anti-Bloqueio" },
++        { "id": 3, "name": "Provedor (Sistema)", "description": "DNS padrão da conexão" }
++    ])
++}
++
++/// Resolve um host via DoH (IPv4 + IPv6) para diagnóstico/cache do canal Roku.
 +/// Perfis: 0 Cloudflare (padrão), 1 Google, 2 OpenDNS, 3 provedor (sistema).
-+pub async fn resolve_dns(Query(q): Query<DnsResolveQuery>) -> Json<Value> {
-+    let profile = doh::normalize_profile(q.profile.unwrap_or(0));
++/// Quando `profile` não é informado usa o perfil ativo configurado no backend.
++pub async fn resolve_dns(
++    State(state): State<Arc<AppState>>,
++    Query(q): Query<DnsResolveQuery>,
++) -> Json<Value> {
++    let profile = match q.profile {
++        Some(p) => doh::normalize_profile(p),
++        None => doh::normalize_profile(state.doh_profile.load(Ordering::Relaxed)),
++    };
 +    let host = q.host.trim().to_ascii_lowercase();
 +    if host.is_empty() {
 +        return Json(json!({ "ok": false, "error": "host obrigatório" }));
 +    }
 +    let grouped = doh::diagnose(&host, profile).await;
++    let ipv6 = grouped.get("AAAA").cloned().unwrap_or_default();
++    let ipv4 = grouped.get("A").cloned().unwrap_or_default();
 +    let rtype = q.record_type.unwrap_or_default().to_ascii_uppercase();
 +    let addresses: Vec<String> = match rtype.as_str() {
-+        "AAAA" => grouped.get("AAAA").cloned().unwrap_or_default(),
-+        "A" => grouped.get("A").cloned().unwrap_or_default(),
++        "AAAA" => ipv6.clone(),
++        "A" => ipv4.clone(),
 +        _ => {
-+            let mut all = grouped.get("AAAA").cloned().unwrap_or_default();
-+            all.extend(grouped.get("A").cloned().unwrap_or_default());
++            let mut all = ipv6.clone();
++            all.extend(ipv4.clone());
 +            all
 +        }
 +    };
@@ -85,22 +127,49 @@ new file mode 100644
 +        "ok": !addresses.is_empty(),
 +        "host": host,
 +        "profile": profile,
-+        "provider": provider_name(profile),
++        "provider": doh::provider_name(profile),
 +        "addresses": addresses,
-+        "ipv6": grouped.get("AAAA").cloned().unwrap_or_default(),
-+        "ipv4": grouped.get("A").cloned().unwrap_or_default()
++        "ipv6": ipv6,
++        "ipv4": ipv4,
++        "dual_stack": !ipv6.is_empty() && !ipv4.is_empty()
 +    }))
 +}
 +
-+fn provider_name(profile: u8) -> &'static str {
-+    match profile {
-+        1 => "Google DoH",
-+        2 => "OpenDNS DoH",
-+        3 => "Provedor (sistema)",
-+        _ => "Cloudflare DoH",
-+    }
++/// Consulta o perfil DNS ativo no backend (usado pela tela Configurações do Roku).
++pub async fn get_dns_preference(
++    State(state): State<Arc<AppState>>,
++    Query(q): Query<DnsPreferenceQuery>,
++) -> Json<Value> {
++    let profile = doh::normalize_profile(state.doh_profile.load(Ordering::Relaxed));
++    Json(json!({
++        "ok": true,
++        "device_id": q.device_id,
++        "profile": profile,
++        "provider": doh::provider_name(profile),
++        "ipv4_ipv6": true,
++        "profiles": dns_profiles_json()
++    }))
++}
++
++/// Altera o perfil DNS ativo (0..=3) — Configurações → Mudar DNS no app Roku.
++pub async fn set_dns_preference(
++    State(state): State<Arc<AppState>>,
++    Json(payload): Json<DnsPreferencePayload>,
++) -> Json<Value> {
++    let profile = doh::normalize_profile(payload.profile);
++    state.doh_profile.store(profile, Ordering::Relaxed);
++    Json(json!({
++        "ok": true,
++        "device_id": payload.device_id,
++        "profile": profile,
++        "provider": doh::provider_name(profile),
++        "ipv4_ipv6": true,
++        "dual_stack": true,
++        "profiles": dns_profiles_json()
++    }))
 +}
 diff --git a/src/routes/mod.rs b/src/routes/mod.rs
+index 80f96d5..f307ec8 100644
 --- a/src/routes/mod.rs
 +++ b/src/routes/mod.rs
 @@ -1,3 +1,4 @@
@@ -109,9 +178,10 @@ diff --git a/src/routes/mod.rs b/src/routes/mod.rs
  pub mod proxy;
  pub mod shortener;
 diff --git a/src/routes/msx.rs b/src/routes/msx.rs
+index 2bd5b74..3ac0699 100644
 --- a/src/routes/msx.rs
 +++ b/src/routes/msx.rs
-@@ -579,6 +579,18 @@
+@@ -579,6 +579,18 @@ pub async fn get_app_bootstrap(
              "authenticated": false,
              "partial": false,
              "account": account,
@@ -130,7 +200,7 @@ diff --git a/src/routes/msx.rs b/src/routes/msx.rs
              "live_categories": [],
              "channels": [],
              "vod_categories": [],
-@@ -722,6 +734,7 @@
+@@ -722,6 +734,7 @@ mod tests {
          assert!(!is_automated_bot(
              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
          ));
@@ -139,9 +209,10 @@ diff --git a/src/routes/msx.rs b/src/routes/msx.rs
              "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
          ));
 diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
+index 14ca843..22d0e4a 100644
 --- a/src/routes/telemetry.rs
 +++ b/src/routes/telemetry.rs
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,7 @@ pub struct DeviceTelemetryPayload {
      pub platform: Option<String>,
      pub user_agent: Option<String>,
      pub app_version: Option<String>,
@@ -149,13 +220,10 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
      pub event: Option<String>,
      pub current_channel: Option<String>,
      pub username: Option<String>,
-@@ -26,9 +27,85 @@
+@@ -26,9 +27,85 @@ pub struct DeviceTelemetryPayload {
      pub connection_type: Option<String>,
      pub speed_mbps: Option<f64>,
      pub ping_ms: Option<u64>,
--}
--
--/// Recebe telemetria do Interaction Plugin do MSX, identifica a Smart TV/Navegador e envia ao Aptabase.
 +    /// Informações detalhadas do Roku OS / PlayMax Roku (ou outra plataforma).
 +    pub device_model: Option<String>,
 +    pub device_brand: Option<String>,
@@ -185,8 +253,9 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
 +        .map(str::trim)
 +        .filter(|s| !s.is_empty())
 +        .map(str::to_string)
-+}
-+
+ }
+ 
+-/// Recebe telemetria do Interaction Plugin do MSX, identifica a Smart TV/Navegador e envia ao Aptabase.
 +/// Normaliza nomes de eventos vindos do PlayMax Roku / WebApp / MSX para os nomes oficiais do Aptabase.
 +fn map_event_name(raw: Option<&str>) -> &'static str {
 +    let normalized = raw.map(|s| s.trim().to_ascii_lowercase());
@@ -238,10 +307,12 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
  pub async fn report_device(
      State(state): State<Arc<AppState>>,
      headers: HeaderMap,
-@@ -43,16 +120,32 @@
+@@ -42,17 +119,54 @@ pub async fn report_device(
+         .unwrap_or("");
      let ua = payload.user_agent.as_deref().unwrap_or(header_ua);
  
-     let detected = device_detector::detect_device(payload.platform.as_deref(), ua);
+-    let detected = device_detector::detect_device(payload.platform.as_deref(), ua);
++    let mut detected = device_detector::detect_device(payload.platform.as_deref(), ua);
 +    let is_roku = detected.os_family.eq_ignore_ascii_case("RokuOS")
 +        || payload
 +            .platform
@@ -254,6 +325,15 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
 +            .map(|a| a.to_ascii_lowercase().contains("roku"))
 +            .unwrap_or(false)
 +        || ua.to_ascii_lowercase().contains("roku");
++    // O canal nativo PlayMax Roku sempre é identificado como Roku/RokuOS/BrightScript,
++    // mesmo que o User-Agent venha vazio ou personalizado.
++    if is_roku {
++        detected.brand = "Roku".to_string();
++        detected.os_family = "RokuOS".to_string();
++        detected.device_type = "Smart TV".to_string();
++        detected.browser_engine = "BrightScript".to_string();
++        detected.is_smart_tv = true;
++    }
 +
      let device_id = payload
          .device_id
@@ -265,17 +345,29 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
 -        .model_hint
 -        .clone()
 -        .unwrap_or_else(|| format!("{} {}", detected.brand, detected.os_family));
-+    let brand = non_empty(payload.device_brand.as_deref()).unwrap_or_else(|| detected.brand.clone());
-+    let os_family = non_empty(payload.os_name.as_deref()).unwrap_or_else(|| detected.os_family.clone());
++    let brand = if is_roku {
++        "Roku".to_string()
++    } else {
++        non_empty(payload.device_brand.as_deref()).unwrap_or_else(|| detected.brand.clone())
++    };
++    let os_family = if is_roku {
++        "RokuOS".to_string()
++    } else {
++        non_empty(payload.os_name.as_deref()).unwrap_or_else(|| detected.os_family.clone())
++    };
 +    let os_version = non_empty(payload.os_version.as_deref()).or_else(|| detected.os_version.clone());
-+    let device_type = non_empty(payload.device_type.as_deref()).unwrap_or_else(|| detected.device_type.clone());
++    let device_type = if is_roku {
++        "Smart TV".to_string()
++    } else {
++        non_empty(payload.device_type.as_deref()).unwrap_or_else(|| detected.device_type.clone())
++    };
 +    let device_model = non_empty(payload.device_model.as_deref())
 +        .or_else(|| detected.model_hint.clone())
 +        .unwrap_or_else(|| format!("{brand} {os_family}"));
  
      state
          .traffic
-@@ -65,13 +158,7 @@
+@@ -65,13 +179,7 @@ pub async fn report_device(
          )
          .await;
  
@@ -290,7 +382,7 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
  
      let auth_session = state.auth_cache.get(&device_id).await;
      let resolved_user = payload
-@@ -91,28 +178,58 @@
+@@ -91,29 +199,59 @@ pub async fn report_device(
  
      let app_ver = payload.app_version.as_deref().unwrap_or(crate::config::APP_VERSION);
      let client_ip = aptabase::extract_client_ip(&headers);
@@ -310,14 +402,14 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
 -        "Marca": detected.brand,
 +        "Aplicativo": app_label,
 +        "Tipo de Aparelho": device_type,
-+        "Dispositivo": format!("{brand} {os_family}"),
++        "Dispositivo": if is_roku { "Smart TV/Roku".to_string() } else { format!("{brand} {os_family}") },
 +        "Marca": brand,
          "Modelo": device_model,
 -        "Sistema": detected.os_family,
 -        "Navegador": detected.browser_engine,
 -        "Pacote": "top.ricardtv.msx",
 +        "Sistema": os_family,
-+        "Navegador": if is_roku { "BrightScript/SceneGraph".to_string() } else { detected.browser_engine.clone() },
++        "Navegador": if is_roku { "BrightScript".to_string() } else { detected.browser_engine.clone() },
 +        "Pacote": package_name,
          "Conexão": payload.connection_type.as_deref().unwrap_or("Web / Smart TV"),
          "IP": client_ip,
@@ -342,7 +434,7 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
 -    if let Some(ver) = &detected.os_version {
 +    if let Some(ver) = os_version {
          props["Versão SO"] = json!(ver);
-+    }
+     }
 +    if let Some(locale) = non_empty(payload.locale.as_deref()) {
 +        props["Idioma"] = json!(locale);
 +    }
@@ -354,17 +446,18 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
 +    }
 +    if let Some(app_id) = non_empty(payload.app_id.as_deref()) {
 +        props["ID do App"] = json!(app_id);
-     }
++    }
      if let Some(mt) = &payload.media_type {
          props["Tipo"] = json!(mt);
-@@ -126,14 +243,44 @@
+     }
+@@ -126,15 +264,45 @@ pub async fn report_device(
      if let Some(ep) = &payload.episode_name {
          props["Episódio"] = json!(ep);
      }
 -    if let Some(ch) = &payload.current_channel {
 +    if let Some(ch) = payload.current_channel.as_ref().or(payload.media_title.as_ref()) {
          props["Mídia"] = json!(ch);
-+    }
+     }
 +    if let Some(id) = &payload.media_id {
 +        props["ID da Mídia"] = json!(id);
 +    }
@@ -373,13 +466,13 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
 +    }
 +    if let Some(st) = &payload.player_state {
 +        props["Estado do Player"] = json!(st);
-     }
++    }
      if let Some(spd) = payload.speed_mbps {
          props["Velocidade (Mbps)"] = json!(spd);
      }
      if let Some(png) = payload.ping_ms {
          props["Ping (ms)"] = json!(png);
-+    }
+     }
 +    if let Some(bps) = payload.bitrate_kbps {
 +        props["Bitrate (kbps)"] = json!(bps);
 +    }
@@ -400,10 +493,11 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
 +    }
 +    if let Some(msg) = &payload.error_message {
 +        props["Mensagem do Erro"] = json!(msg);
-     }
++    }
  
      if !crate::routes::msx::is_automated_bot(&ua) {
-@@ -143,6 +290,8 @@
+         aptabase::track_event_async(state.http.clone(), event_name, device_id.clone(), props);
+@@ -143,6 +311,8 @@ pub async fn report_device(
      Json(json!({
          "ok": true,
          "device_id": device_id,
@@ -412,31 +506,94 @@ diff --git a/src/routes/telemetry.rs b/src/routes/telemetry.rs
          "detected": detected
      }))
  }
-@@ -168,6 +317,8 @@
+@@ -155,6 +325,11 @@ pub struct ErrorTelemetryPayload {
+     pub stack_trace: Option<String>,
+     pub channel_or_title: Option<String>,
+     pub stream_url: Option<String>,
++    pub platform: Option<String>,
++    pub app_version: Option<String>,
++    pub device_brand: Option<String>,
++    pub os_name: Option<String>,
++    pub device_type: Option<String>,
+ }
+ 
+ /// Recebe erros detalhados do WebApp/Player e envia para a página "Erros e Falhas" do Aptabase (`/api/v0/error`).
+@@ -167,7 +342,21 @@ pub async fn report_error(
+         .get("user-agent")
          .and_then(|v| v.to_str().ok())
          .unwrap_or("");
-     let detected = device_detector::detect_device(None, ua);
+-    let detected = device_detector::detect_device(None, ua);
++    let mut detected = device_detector::detect_device(payload.platform.as_deref(), ua);
 +    let is_roku = detected.os_family.eq_ignore_ascii_case("RokuOS")
++        || payload
++            .platform
++            .as_deref()
++            .map(|p| p.to_ascii_lowercase().contains("roku"))
++            .unwrap_or(false)
 +        || ua.to_ascii_lowercase().contains("roku");
++    if is_roku {
++        detected.brand = "Roku".to_string();
++        detected.os_family = "RokuOS".to_string();
++        detected.device_type = "Smart TV".to_string();
++        detected.browser_engine = "BrightScript".to_string();
++        detected.is_smart_tv = true;
++    }
      let device_id = payload
          .device_id
          .clone()
-@@ -186,8 +337,9 @@
-         "Tipo de Aparelho": detected.device_type,
-         "Dispositivo": format!("{} {}", detected.brand, detected.os_family),
+@@ -180,18 +369,42 @@ pub async fn report_error(
+ 
+     let auth_session = state.auth_cache.get(&device_id).await;
+     let client_ip = aptabase::extract_client_ip(&headers);
++    let err_brand = if is_roku {
++        "Roku".to_string()
++    } else {
++        non_empty(payload.device_brand.as_deref()).unwrap_or_else(|| detected.brand.clone())
++    };
++    let err_os = if is_roku {
++        "RokuOS".to_string()
++    } else {
++        non_empty(payload.os_name.as_deref()).unwrap_or_else(|| detected.os_family.clone())
++    };
++    let err_device_type = if is_roku {
++        "Smart TV".to_string()
++    } else {
++        non_empty(payload.device_type.as_deref()).unwrap_or_else(|| detected.device_type.clone())
++    };
++    let err_version = if is_roku {
++        non_empty(payload.app_version.as_deref())
++            .unwrap_or_else(|| crate::config::APP_VERSION.to_string())
++    } else {
++        crate::config::app_version_label()
++    };
+     let mut err_props = json!({
+         "Código do Dispositivo": device_id,
+         "ID de Instalação": device_id,
+-        "Tipo de Aparelho": detected.device_type,
+-        "Dispositivo": format!("{} {}", detected.brand, detected.os_family),
++        "Tipo de Aparelho": err_device_type,
++        "Dispositivo": if is_roku { "Smart TV/Roku".to_string() } else { format!("{err_brand} {err_os}") },
++        "Marca": err_brand,
          "Modelo": model,
 -        "Navegador": detected.browser_engine,
 -        "Pacote": "top.ricardtv.msx",
-+        "Navegador": if is_roku { "BrightScript/SceneGraph".to_string() } else { detected.browser_engine.clone() },
++        "Sistema": err_os,
++        "Navegador": if is_roku { "BrightScript".to_string() } else { detected.browser_engine.clone() },
 +        "Aplicativo": if is_roku { "PlayMax Roku" } else { "PlayMax TVMSX" },
 +        "Pacote": if is_roku { "top.ricardtv.roku" } else { "top.ricardtv.msx" },
          "Mídia": payload.channel_or_title,
          "URL": payload.stream_url,
          "IP": client_ip,
+-        "Versão App": crate::config::app_version_label()
++        "Versão App": err_version
+     });
+     if let Some(auth) = &auth_session {
+         if !auth.username.trim().is_empty() {
 diff --git a/src/services/device_detector.rs b/src/services/device_detector.rs
+index 182597b..3a33c08 100644
 --- a/src/services/device_detector.rs
 +++ b/src/services/device_detector.rs
-@@ -142,7 +142,29 @@
+@@ -142,7 +142,29 @@ pub fn detect_device(msx_platform: Option<&str>, user_agent: &str) -> DetectedDe
          };
      }
  
@@ -467,10 +624,11 @@ diff --git a/src/services/device_detector.rs b/src/services/device_detector.rs
      let os_family = if ua_lower.contains("windows") {
          "Windows"
      } else if ua_lower.contains("mac os x") || ua_lower.contains("macintosh") {
-@@ -235,6 +257,29 @@
+@@ -234,6 +256,29 @@ mod tests {
+         assert_eq!(d.os_version.as_deref(), Some("6.0"));
      }
  
-     #[test]
++    #[test]
 +    fn detects_roku_tv() {
 +        let ua = "Roku/DVP-11.0 (11.0.0.1234)";
 +        let d = detect_device(None, ua);
@@ -493,31 +651,34 @@ diff --git a/src/services/device_detector.rs b/src/services/device_detector.rs
 +        assert!(d.is_smart_tv);
 +    }
 +
-+    #[test]
+     #[test]
      fn detects_ios_device() {
          let ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15";
-         let d = detect_device(Some("ios"), ua);
 diff --git a/src/services/doh.rs b/src/services/doh.rs
 new file mode 100644
+index 0000000..498fbab
 --- /dev/null
 +++ b/src/services/doh.rs
-@@ -0,0 +1,403 @@
-+//! Resolvedor DNS Anti-Bloqueio (DoH / DNS-over-HTTPS) portado do PlayMax v7.
+@@ -0,0 +1,452 @@
++//! Resolvedor DNS Anti-Bloqueio (DoH / DNS-over-HTTPS) para o Play Max Roku.
 +//!
-+//! Perfis (mesma numeração do app Android):
++//! Perfis (mesma numeração do app Android / Roku):
 +//! - `0`: Cloudflare DoH (padrão) — `https://cloudflare-dns.com/dns-query?name=...&type=...`
 +//! - `1`: Google DoH — `https://dns.google/resolve?name=...&type=...`
 +//! - `2`: OpenDNS DoH (wireformat `application/dns-message`) — `https://doh.opendns.com/dns-query`
 +//! - `3`: DNS padrão do provedor (resolução do sistema)
 +//!
-+//! Comportamento: consulta `AAAA` primeiro (prioridade IPv6) com fallback `A`,
-+//! cache em memória (10 min), failover entre provedores DoH e, por último,
-+//! fallback para o resolvedor padrão do sistema operacional.
++//! Comportamento: consulta `AAAA` (IPv6) e `A` (IPv4) em paralelo para cada provedor,
++//! retornando ambos os endereços (IPv6 primeiro), com cache em memória (10 min),
++//! failover entre provedores DoH e, por último, fallback para o resolvedor padrão
++//! do sistema operacional. O perfil ativo pode ser alterado em runtime pelo app
++//! (Configurações → Mudar DNS) via `/api/dns/preference`.
 +
 +use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 +use serde_json::Value;
 +use std::collections::HashMap;
 +use std::net::{IpAddr, SocketAddr};
++use std::sync::atomic::{AtomicU8, Ordering};
 +use std::sync::{Arc, OnceLock};
 +use std::time::Duration;
 +
@@ -546,7 +707,7 @@ new file mode 100644
 +        reqwest::Client::builder()
 +            .connect_timeout(DOH_TIMEOUT)
 +            .timeout(DOH_TIMEOUT)
-+            .user_agent(format!("PlayMax-TVMSX-DoH/{}", crate::config::APP_VERSION))
++            .user_agent(format!("PlayMax-Roku-DoH/{}", crate::config::APP_VERSION))
 +            .build()
 +            .expect("Falha ao inicializar cliente bootstrap DoH")
 +    })
@@ -555,6 +716,16 @@ new file mode 100644
 +/// Perfil DoH selecionado (0..=3).
 +pub fn normalize_profile(profile: u8) -> u8 {
 +    if profile > 3 { 0 } else { profile }
++}
++
++/// Nome amigável do perfil/provedor DNS.
++pub fn provider_name(profile: u8) -> &'static str {
++    match normalize_profile(profile) {
++        1 => "Google DoH",
++        2 => "OpenDNS DoH",
++        3 => "Provedor (Sistema)",
++        _ => "Cloudflare DoH",
++    }
 +}
 +
 +/// Resolve `host` usando o perfil DoH informado.
@@ -589,7 +760,7 @@ new file mode 100644
 +
 +async fn query_profile(host: &str, profile: u8) -> Vec<IpAddr> {
 +    // Ordem de provedores com failover conforme o perfil escolhido.
-+    let order: &[u8] = match profile {
++    let order: &[u8] = match normalize_profile(profile) {
 +        1 => &[1, 0, 2],
 +        2 => &[2, 0, 1],
 +        _ => &[0, 1, 2],
@@ -604,21 +775,28 @@ new file mode 100644
 +}
 +
 +async fn query_provider(host: &str, provider: u8) -> Vec<IpAddr> {
-+    let v6 = match provider {
-+        0 => query_json(CLOUDFLARE_JSON, host, 28).await,
-+        1 => query_json(GOOGLE_JSON, host, 28).await,
-+        2 => query_wire(host, 28).await,
-+        _ => Vec::new(),
++    // Consulta AAAA (IPv6) e A (IPv4) em paralelo para não atrasar o IPv4
++    // quando o host não possui registro IPv6 (ou vice-versa).
++    let (v6, v4) = match provider {
++        0 => tokio::join!(
++            query_json(CLOUDFLARE_JSON, host, 28),
++            query_json(CLOUDFLARE_JSON, host, 1)
++        ),
++        1 => tokio::join!(
++            query_json(GOOGLE_JSON, host, 28),
++            query_json(GOOGLE_JSON, host, 1)
++        ),
++        2 => tokio::join!(query_wire(host, 28), query_wire(host, 1)),
++        _ => (Vec::new(), Vec::new()),
 +    };
-+    let v4 = match provider {
-+        0 => query_json(CLOUDFLARE_JSON, host, 1).await,
-+        1 => query_json(GOOGLE_JSON, host, 1).await,
-+        2 => query_wire(host, 1).await,
-+        _ => Vec::new(),
-+    };
-+    let mut merged = v6;
-+    for ip in v4 {
-+        if !merged.contains(&ip) {
++    merge_ip_lists(v6, v4)
++}
++
++/// Junta IPv6 + IPv4 preservando ordem e sem duplicatas.
++fn merge_ip_lists(v6: Vec<IpAddr>, v4: Vec<IpAddr>) -> Vec<IpAddr> {
++    let mut merged = Vec::with_capacity(v6.len() + v4.len());
++    for ip in v6.into_iter().chain(v4.into_iter()) {
++        if is_valid_ip(ip) && !merged.contains(&ip) {
 +            merged.push(ip);
 +        }
 +    }
@@ -710,8 +888,7 @@ new file mode 100644
 +                    v4.push(ip);
 +                }
 +            }
-+            v6.extend(v4);
-+            v6
++            merge_ip_lists(v6, v4)
 +        }
 +        Err(_) => Vec::new(),
 +    }
@@ -813,23 +990,27 @@ new file mode 100644
 +}
 +
 +/// Resolvedor customizado para o cliente `reqwest` do backend (anti-bloqueio DNS).
++/// O perfil é compartilhado e pode ser alterado em runtime (Configurações → Mudar DNS).
 +#[derive(Clone)]
 +pub struct DohResolver {
-+    profile: u8,
++    profile: Arc<AtomicU8>,
 +}
 +
 +impl DohResolver {
++    #[allow(dead_code)]
 +    pub fn new(profile: u8) -> Arc<Self> {
-+        Arc::new(Self {
-+            profile: normalize_profile(profile),
-+        })
++        Self::from_shared(Arc::new(AtomicU8::new(normalize_profile(profile))))
++    }
++
++    pub fn from_shared(profile: Arc<AtomicU8>) -> Arc<Self> {
++        Arc::new(Self { profile })
 +    }
 +}
 +
 +impl Resolve for DohResolver {
 +    fn resolve(&self, name: Name) -> Resolving {
 +        let host = name.as_str().to_string();
-+        let profile = self.profile;
++        let profile = normalize_profile(self.profile.load(Ordering::Relaxed));
 +        Box::pin(async move {
 +            let ips = resolve_host(&host, profile).await;
 +            if ips.is_empty() {
@@ -904,8 +1085,35 @@ new file mode 100644
 +        assert_eq!(normalize_profile(3), 3);
 +        assert_eq!(normalize_profile(9), 0);
 +    }
++
++    #[test]
++    fn merges_ipv6_and_ipv4_without_duplicates() {
++        let v6 = vec![
++            "2800:3f0:4001:80c::200e".parse::<IpAddr>().unwrap(),
++            "2800:3f0:4001:80c::200e".parse::<IpAddr>().unwrap(),
++            "::".parse::<IpAddr>().unwrap(),
++        ];
++        let v4 = vec![
++            "142.250.79.110".parse::<IpAddr>().unwrap(),
++            "0.0.0.0".parse::<IpAddr>().unwrap(),
++        ];
++        let merged = merge_ip_lists(v6, v4);
++        assert_eq!(merged.len(), 2);
++        assert!(merged[0].is_ipv6());
++        assert!(merged[1].is_ipv4());
++    }
++
++    #[test]
++    fn provider_names_match_profiles() {
++        assert_eq!(provider_name(0), "Cloudflare DoH");
++        assert_eq!(provider_name(1), "Google DoH");
++        assert_eq!(provider_name(2), "OpenDNS DoH");
++        assert_eq!(provider_name(3), "Provedor (Sistema)");
++        assert_eq!(provider_name(99), "Cloudflare DoH");
++    }
 +}
 diff --git a/src/services/mod.rs b/src/services/mod.rs
+index 97661c7..e2b7942 100644
 --- a/src/services/mod.rs
 +++ b/src/services/mod.rs
 @@ -1,6 +1,7 @@
@@ -917,9 +1125,10 @@ diff --git a/src/services/mod.rs b/src/services/mod.rs
  pub mod msx_builder;
  pub mod painel_client;
 diff --git a/src/services/painel_client.rs b/src/services/painel_client.rs
+index 91b31c8..f982f8e 100644
 --- a/src/services/painel_client.rs
 +++ b/src/services/painel_client.rs
-@@ -11,6 +11,7 @@
+@@ -11,6 +11,7 @@ pub struct PainelAuthSession {
      pub authenticated: bool,
      pub blocked: bool,
      pub expired: bool,
@@ -927,7 +1136,7 @@ diff --git a/src/services/painel_client.rs b/src/services/painel_client.rs
      pub device_code: String,
      pub username: String,
      pub password: String,
-@@ -19,6 +20,12 @@
+@@ -19,6 +20,12 @@ pub struct PainelAuthSession {
      pub expire_date: String,
      pub status_label: String,
      pub error_message: Option<String>,
@@ -940,7 +1149,7 @@ diff --git a/src/services/painel_client.rs b/src/services/painel_client.rs
  }
  
  /// Autentica o dispositivo (MAC / Device ID) na API v2 do Painel Unificado (`painel.ricardtv.top/api/v2/auth`)
-@@ -98,6 +105,7 @@
+@@ -98,6 +105,7 @@ fn parse_auth_response(device_code: &str, http_ok: bool, v: &Value) -> PainelAut
      let success = v.get("success").and_then(|x| x.as_bool()).unwrap_or(http_ok);
      let authenticated = v.get("authenticated").and_then(|x| x.as_bool()).unwrap_or(success);
      let expired = v.get("is_expired").and_then(|x| x.as_bool()).unwrap_or(false);
@@ -948,7 +1157,7 @@ diff --git a/src/services/painel_client.rs b/src/services/painel_client.rs
  
      // Extrai do nível raiz ou do primeiro item em `urls` / `result`
      let first_profile = v
-@@ -139,6 +147,7 @@
+@@ -139,6 +147,7 @@ fn parse_auth_response(device_code: &str, http_ok: bool, v: &Value) -> PainelAut
          authenticated: authenticated && !blocked && !primary_dns.is_empty() && !username.is_empty(),
          blocked,
          expired,
@@ -956,7 +1165,7 @@ diff --git a/src/services/painel_client.rs b/src/services/painel_client.rs
          device_code: device_code.to_string(),
          username,
          password,
-@@ -147,6 +156,11 @@
+@@ -147,6 +156,11 @@ fn parse_auth_response(device_code: &str, http_ok: bool, v: &Value) -> PainelAut
          expire_date,
          status_label,
          error_message,
@@ -968,7 +1177,7 @@ diff --git a/src/services/painel_client.rs b/src/services/painel_client.rs
      }
  }
  
-@@ -169,6 +183,7 @@
+@@ -169,6 +183,7 @@ pub fn fallback_unauthenticated(device_code: &str, msg: &str) -> PainelAuthSessi
          authenticated: false,
          blocked: false,
          expired: false,
@@ -976,27 +1185,61 @@ diff --git a/src/services/painel_client.rs b/src/services/painel_client.rs
          device_code: device_code.to_string(),
          username: String::new(),
          password: String::new(),
-@@ -177,5 +192,10 @@
+@@ -177,5 +192,10 @@ pub fn fallback_unauthenticated(device_code: &str, msg: &str) -> PainelAuthSessi
          expire_date: "--".to_string(),
          status_label: "Aguardando Liberação".to_string(),
          error_message: Some(msg.to_string()),
--    }
--}
 +        device_key: None,
 +        qr_code_url: None,
 +        renewal_link: None,
 +        support_whatsapp: None,
 +        package_name: None,
-+    }
-+}
+     }
+ }
 diff --git a/src/state.rs b/src/state.rs
+index 6f21cc8..805893d 100644
 --- a/src/state.rs
 +++ b/src/state.rs
-@@ -69,6 +69,7 @@
+@@ -3,6 +3,7 @@ use reqwest::Client;
+ use serde::{Deserialize, Serialize};
+ use std::collections::{HashMap, HashSet};
+ use std::path::Path;
++use std::sync::atomic::AtomicU8;
+ use std::sync::Arc;
+ use std::time::{Duration, Instant};
+ use tokio::sync::{Mutex, RwLock};
+@@ -51,6 +52,8 @@ pub struct ShortLink {
+ /// Estado compartilhado da aplicação com caches Moka (SWR + compartilhado por DNS/conta) e rastreador atômico de tráfego.
+ pub struct AppState {
+     pub config: AppConfig,
++    /// Perfil DoH ativo (0..=3), alterável em runtime via `/api/dns/preference`.
++    pub doh_profile: Arc<AtomicU8>,
+     pub http: Client,
+     pub traffic: TrafficTracker,
+     pub auth_cache: Cache<String, PainelAuthSession>,
+@@ -65,10 +68,16 @@ pub struct AppState {
+ 
+ impl AppState {
+     pub async fn new(config: AppConfig) -> Arc<Self> {
++        let doh_profile = Arc::new(AtomicU8::new(crate::services::doh::normalize_profile(
++            config.doh_profile,
++        )));
+         let http = Client::builder()
              .connect_timeout(Duration::from_millis(config.stream_connect_timeout_ms.max(12_000)))
              .pool_max_idle_per_host(64)
-             .user_agent(format!("PlayMax-TVMSX/{}", crate::config::APP_VERSION))
-+            .dns_resolver(crate::services::doh::DohResolver::new(config.doh_profile))
+-            .user_agent(format!("PlayMax-TVMSX/{}", crate::config::APP_VERSION))
++            .user_agent(format!("PlayMax-Roku/{}", crate::config::APP_VERSION))
++            .dns_resolver(crate::services::doh::DohResolver::from_shared(
++                doh_profile.clone(),
++            ))
              .build()
              .expect("Falha ao inicializar reqwest Client");
  
+@@ -107,6 +116,7 @@ impl AppState {
+ 
+         Arc::new(Self {
+             config,
++            doh_profile,
+             http,
+             traffic: TrafficTracker::new(),
+             auth_cache,

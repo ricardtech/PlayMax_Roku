@@ -54,7 +54,10 @@
       country: "BR",
       connection: wifi,
       userAgent: P.userAgent,
-      deviceType: P.deviceType
+      deviceType: P.deviceType,
+      osFamily: "RokuOS",
+      brandCode: "Roku",
+      packageName: P.packageName
     };
   }
 
@@ -89,6 +92,38 @@
   }
   function saveActivation() { writeJSON("pm_roku_activation", S.activation); }
 
+  /* Perfis de DNS Anti-Bloqueio (0..3) — mesmos do backend/PlayMax v7 */
+  var DNS_PROFILES = [
+    { id: "0", name: "Cloudflare DoH", desc: "DNS Anti-Bloqueio (padrão)" },
+    { id: "1", name: "Google DoH", desc: "DNS Anti-Bloqueio" },
+    { id: "2", name: "OpenDNS DoH", desc: "DNS Anti-Bloqueio" },
+    { id: "3", name: "Provedor (Sistema)", desc: "DNS padrão da conexão" }
+  ];
+  function dnsNormalize(v) {
+    var x = String(v == null ? "" : v).trim();
+    return (x === "0" || x === "1" || x === "2" || x === "3") ? x : "0";
+  }
+  function dnsProfileName(v) {
+    var id = dnsNormalize(v);
+    for (var i = 0; i < DNS_PROFILES.length; i++) if (DNS_PROFILES[i].id === id) return DNS_PROFILES[i].name;
+    return DNS_PROFILES[0].name;
+  }
+  function dnsProfileLabel(v) {
+    var id = dnsNormalize(v);
+    return dnsProfileName(id) + " (perfil " + id + ")";
+  }
+  function loadPrefs() {
+    var base = { grouping: "smart", quality: "auto", failover: "on", dnsProfile: "0" };
+    var saved = readJSON("pm_roku_prefs", null);
+    if (saved && typeof saved === "object") for (var k in base) if (saved[k] !== undefined) base[k] = saved[k];
+    base.dnsProfile = dnsNormalize(base.dnsProfile || LS.getItem("pm_roku_dns_profile") || "0");
+    return base;
+  }
+  function savePrefs() {
+    writeJSON("pm_roku_prefs", S.prefs);
+    if (S.prefs && S.prefs.dnsProfile !== undefined) LS.setItem("pm_roku_dns_profile", dnsNormalize(S.prefs.dnsProfile));
+  }
+
   var identity = ensureIdentity();
   var S = {
     P: P,
@@ -105,7 +140,7 @@
     progress: readJSON("pm_roku_progress", {}),
     history: readJSON("pm_roku_history", []),
     lastChannel: readJSON("pm_roku_last_channel", null),
-    prefs: readJSON("pm_roku_prefs", { grouping: "smart", quality: "auto", failover: "on" }),
+    prefs: loadPrefs(),
     telemetry: readJSON("pm_roku_telemetry", []).slice(0, 40),
     syncLog: [],
     activation: loadActivation(),
@@ -120,11 +155,14 @@
       "Aplicativo": "PlayMax Roku",
       "Pacote": P.packageName,
       "Versão do Aplicativo": P.version,
+      "Versão App": P.version,
+      "Dispositivo": "Smart TV/Roku",
+      "Navegador": "BrightScript",
       "MAC": S.device.mac,
-      "Marca": S.device.brand,
+      "Marca": "Roku",
       "Modelo": S.device.model,
-      "Sistema": S.device.os,
-      "Tipo de Aparelho": S.device.deviceType,
+      "Sistema": "RokuOS",
+      "Tipo de Aparelho": "Smart TV",
       "Conexão": S.device.connection.type + " · " + S.device.connection.ssid,
       "Idioma": S.device.locale,
       "País": S.device.country,
@@ -167,29 +205,183 @@
     if (forceSave) syncProgress(meta, time, dur, comp);
   }
   function numOrStr(v) { var n = Number(v); return isFinite(n) && String(n) === String(v) ? n : v; }
+  function apiHeaders(extra) {
+    var h = {
+      "Accept": "application/json",
+      "x-device-code": S.device.mac,
+      "x-device-type": "Smart TV",
+      "x-platform": "Roku",
+      "x-os-family": "RokuOS",
+      "User-Agent": P.userAgent
+    };
+    if (extra) for (var k in extra) h[k] = extra[k];
+    return h;
+  }
+  function pushSyncLog(line) {
+    S.syncLog.unshift(line);
+    S.syncLog = S.syncLog.slice(0, 12);
+  }
   function syncProgress(meta, time, dur, completed) {
     var payload = {
       profile_id: S.account.username,
-      stream_id: meta.type === "episode" ? numOrStr(meta.series_id) : numOrStr(meta.id),
+      mac: S.device.mac,
+      stream_id: meta.type === "episode" ? numOrStr(meta.id) : numOrStr(meta.id),
       series_id: meta.series_id ? numOrStr(meta.series_id) : 0,
       stream_type: meta.type === "episode" ? "series" : (meta.type === "vod" ? "movie" : meta.type),
       season_num: meta.season ? (parseInt(meta.season, 10) || 1) : 0,
       episode_num: meta.episode_num ? (parseInt(meta.episode_num, 10) || 1) : 0,
+      title: meta.title || "",
       current_time: Math.floor(time),
       duration: Math.floor(dur || 0),
       completed: !!completed,
-      device: "Play Max Roku"
+      device: "Play Max Roku",
+      app_version: P.version,
+      platform: "Roku"
     };
-    S.syncLog.unshift("POST " + P.apiBase + "/progress · " + payload.stream_type + ":" + payload.stream_id + " · " + payload.current_time + "s");
-    S.syncLog = S.syncLog.slice(0, 8);
+    pushSyncLog("POST " + P.apiBase + "/progress · " + payload.stream_type + ":" + payload.stream_id + " · " + payload.current_time + "s");
+    if (typeof window.fetch !== "function") return;
+    try {
+      fetch(P.apiBase + "/progress", {
+        method: "POST", headers: apiHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(payload)
+      }).catch(function () { /* offline: mantém fila local */ });
+    } catch (e) {}
   }
 
-  function pushHistory(meta) {
+  function parseTimestamp(v) {
+    if (v == null || v === "") return 0;
+    var n = Number(v);
+    if (isFinite(n) && n > 100000000) return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+    var t = Date.parse(String(v));
+    return isFinite(t) ? Math.floor(t / 1000) : 0;
+  }
+  function progressRawUpdated(it) {
+    var keys = ["updated_at", "updatedAt", "updated", "last_watched", "lastWatched", "watched_at", "last_updated", "lastUpdated"];
+    for (var i = 0; i < keys.length; i++) {
+      if (it[keys[i]] != null && String(it[keys[i]]) !== "") return it[keys[i]];
+    }
+    return 0;
+  }
+  /* Mescla GET /progress do Painel v2 (inclusive itens assistidos em outro app/aparelho). */
+  function mergeServerProgressItems(items, opts) {
+    opts = opts || {};
+    if (!Array.isArray(items)) return 0;
+    var merged = 0;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i]; if (!it || typeof it !== "object") continue;
+      var tp = String(it.stream_type || it.item_type || "").toLowerCase();
+      var t = Number(it.current_time != null ? it.current_time : it.time) || 0;
+      var dur = Number(it.duration) || 0;
+      if (dur > 100000 || t > 86400) { t = t / 1000; if (dur > 0) dur = dur / 1000; }
+      t = Math.floor(t);
+      if (t < 1) continue;
+      var sid = String(it.series_id != null && it.series_id !== "0" && it.series_id !== 0 ? it.series_id : (it.stream_id != null ? it.stream_id : (it.item_id != null ? it.item_id : "")));
+      var season = String(it.season_num != null && it.season_num !== "" ? it.season_num : (it.season != null ? it.season : ""));
+      var epnum = String(it.episode_num != null && it.episode_num !== "" ? it.episode_num : (it.episode != null ? it.episode : ""));
+      var key = "";
+      if (tp === "movie" || tp === "vod") key = "vod:" + String(it.stream_id != null ? it.stream_id : (it.item_id != null ? it.item_id : ""));
+      else if (tp === "live" || tp === "channel") continue;
+      else if (tp === "series" || tp === "episode") {
+        if (season && epnum && season !== "0" && epnum !== "0") key = "ep:" + sid + ":" + season + ":" + epnum;
+        else key = "series:" + sid;
+      }
+      if (!key || key === "vod:" || key === "series:") continue;
+      var completed = it.completed === true;
+      var srvUpdated = parseTimestamp(progressRawUpdated(it)) || Math.floor(Date.now() / 1000);
+      var cur = S.progress[key];
+      var take = false;
+      if (!cur) take = true;
+      else {
+        var curUpdated = parseTimestamp(cur.updated) || 0;
+        var curTime = Number(cur.time) || 0;
+        if (srvUpdated >= curUpdated) take = true;
+        else if (curUpdated === 0 && t > curTime) take = true;
+        if (completed && cur.completed !== true) take = true;
+      }
+      if (take) {
+        S.progress[key] = { time: t, duration: Math.floor(dur), completed: completed, updated: srvUpdated, remote: !!opts.remote, title: it.title || it.stream_title || "" };
+        merged++;
+      }
+    }
+    if (merged) writeJSON("pm_roku_progress", S.progress);
+    return merged;
+  }
+  function fetchProgress(cb) {
+    if (typeof window.fetch !== "function") { if (cb) cb(0); return; }
+    var url = P.apiBase + "/progress?profile_id=" + encodeURIComponent(S.account.username) + "&mac=" + encodeURIComponent(S.device.mac);
+    try {
+      fetch(url, { headers: apiHeaders() })
+        .then(function (r) { return r.text(); })
+        .then(function (txt) {
+          var parsed = null;
+          try { parsed = JSON.parse(txt); } catch (e) { parsed = null; }
+          var items = [];
+          if (Array.isArray(parsed)) items = parsed;
+          else if (parsed && typeof parsed === "object") {
+            if (Array.isArray(parsed.items)) items = parsed.items;
+            else if (Array.isArray(parsed.progress)) items = parsed.progress;
+            else if (parsed.data && Array.isArray(parsed.data.items)) items = parsed.data.items;
+            else if (parsed.data && Array.isArray(parsed.data)) items = parsed.data;
+            else if (parsed.data && typeof parsed.data === "object") {
+              for (var k in parsed.data) if (parsed.data[k] && typeof parsed.data[k] === "object") { var v = parsed.data[k]; if (!v.key) v.key = k; items.push(v); }
+            }
+          }
+          var n = mergeServerProgressItems(items, { remote: true });
+          pushSyncLog("GET " + P.apiBase + "/progress · " + n + " item(ns) mesclado(s)");
+          cb && cb(n);
+        })
+        .catch(function () {
+          pushSyncLog("GET " + P.apiBase + "/progress · offline (cache local)");
+          cb && cb(0);
+        });
+    } catch (e) { cb && cb(0); }
+  }
+  /* Semente de demonstração do preview: itens assistidos em outro aparelho da mesma conta. */
+  function seedCrossDeviceDemo() {
+    if (!window.PM_DATA || !Array.isArray(window.PM_DATA.cross_device_progress)) return 0;
+    if (Object.keys(S.progress).length > 0) return 0;
+    return mergeServerProgressItems(window.PM_DATA.cross_device_progress, { remote: true });
+  }
+  function fetchFavorites(cb) {
+    if (typeof window.fetch !== "function") { if (cb) cb(0); return; }
+    var url = P.apiBase + "/favorites?profile_id=" + encodeURIComponent(S.account.username) + "&mac=" + encodeURIComponent(S.device.mac);
+    try {
+      fetch(url, { headers: apiHeaders() }).then(function (r) { return r.json(); }).then(function (parsed) {
+        var items = Array.isArray(parsed) ? parsed : (parsed && (parsed.items || (parsed.data && (parsed.data.items || parsed.data)))) || [];
+        var n = 0;
+        if (Array.isArray(items)) for (var i = 0; i < items.length; i++) {
+          var it = items[i]; if (!it || typeof it !== "object") continue;
+          var tp = String(it.type || it.stream_type || "").toLowerCase();
+          if (tp === "movie") tp = "vod";
+          var id = it.id != null ? String(it.id) : (it.stream_id != null ? String(it.stream_id) : (it.series_id != null ? String(it.series_id) : ""));
+          if (!tp || !id) continue;
+          var key = tp + ":" + id;
+          if (!S.favs[key]) { S.favs[key] = { type: tp, id: id, title: it.title || "", ts: Date.now(), remote: true }; n++; }
+        }
+        if (n) writeJSON("pm_roku_favs", S.favs);
+        pushSyncLog("GET " + P.apiBase + "/favorites · " + n + " favorito(s) mesclado(s)");
+        cb && cb(n);
+      }).catch(function () { cb && cb(0); });
+    } catch (e) { cb && cb(0); }
+  }
+  function syncAll(cb) {
+    fetchProgress(function (n) {
+      fetchFavorites(function () { cb && cb(n); });
+    });
+  }
+
+  function pushHistory(meta, time, dur) {
     if (!meta) return;
+    var existing = S.progress[progressKey(meta)];
     S.history = [{ type: meta.type, id: String(meta.id), series_id: meta.series_id ? String(meta.series_id) : "", season: meta.season || "", episode_num: meta.episode_num || "", title: meta.title, ts: Date.now() }]
       .concat(S.history.filter(function (h) { return !(h.type === meta.type && String(h.id) === String(meta.id) && String(h.season || "") === String(meta.season || "") && String(h.episode_num || "") === String(meta.episode_num || "")); })).slice(0, 60);
     writeJSON("pm_roku_history", S.history);
-    syncProgress(meta, 1, 0, false);
+    if (meta.type === "live") return;
+    if (!existing || existing.completed) {
+      var pos = Math.max(1, Math.floor(time || 1));
+      S.progress[progressKey(meta)] = { time: pos, duration: Math.floor(dur || 0), completed: false, updated: Date.now() };
+      writeJSON("pm_roku_progress", S.progress);
+      syncProgress(meta, pos, dur || 0, false);
+    }
   }
 
   function isFav(type, id) { return !!S.favs[type + ":" + String(id)]; }
@@ -199,9 +391,33 @@
     if (added) S.favs[key] = { type: type, id: String(id), title: title || "", ts: Date.now() };
     else delete S.favs[key];
     writeJSON("pm_roku_favs", S.favs);
-    S.syncLog.unshift("POST " + P.apiBase + "/favorites · " + type + ":" + id + " · " + (added ? "adicionado" : "removido"));
-    S.syncLog = S.syncLog.slice(0, 8);
+    pushSyncLog("POST " + P.apiBase + "/favorites · " + type + ":" + id + " · " + (added ? "adicionado" : "removido"));
+    if (typeof window.fetch === "function") {
+      try {
+        fetch(P.apiBase + "/favorites", {
+          method: "POST", headers: apiHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ profile_id: S.account.username, mac: S.device.mac, type: type === "vod" ? "movie" : type, stream_type: type === "vod" ? "movie" : type, id: numOrStr(id), stream_id: numOrStr(id), title: title || "", action: added ? "add" : "remove", favorite: added })
+        }).catch(function () {});
+      } catch (e) {}
+    }
     return added;
+  }
+
+  function setDnsProfile(profile) {
+    var id = dnsNormalize(profile);
+    S.prefs.dnsProfile = id;
+    savePrefs();
+    pushSyncLog("POST " + P.backendBase + "/api/dns/preference · perfil " + id + " (" + dnsProfileName(id) + ")");
+    if (typeof window.fetch === "function") {
+      try {
+        fetch(P.backendBase + "/api/dns/preference", {
+          method: "POST",
+          headers: apiHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ device_id: S.device.mac, profile: parseInt(id, 10) })
+        }).catch(function () {});
+      } catch (e) {}
+    }
+    return id;
   }
 
   function resetLocalData() {
@@ -387,6 +603,10 @@
     saveProgress: saveProgress, syncProgress: syncProgress, progressKey: progressKey,
     pushHistory: pushHistory, isFav: isFav, toggleFavorite: toggleFavorite,
     resetLocalData: resetLocalData, setAuthenticated: setAuthenticated,
+    fetchProgress: fetchProgress, fetchFavorites: fetchFavorites, syncAll: syncAll,
+    mergeServerProgressItems: mergeServerProgressItems, seedCrossDeviceDemo: seedCrossDeviceDemo,
+    savePrefs: savePrefs, dnsNormalize: dnsNormalize, dnsProfileName: dnsProfileName,
+    dnsProfileLabel: dnsProfileLabel, setDnsProfile: setDnsProfile, apiHeaders: apiHeaders,
     writeJSON: writeJSON, readJSON: readJSON, deriveMac: deriveMac, randomHex: randomHex,
     nowTime: nowTime, ensureIdentity: ensureIdentity, makeDevice: makeDevice,
     setMac: setMac, clearMacOverride: clearMacOverride, isMac: isMac, normMac: normMac,
