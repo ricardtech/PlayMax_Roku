@@ -1039,3 +1039,14 @@ parâmetros Roku preservados.
   6. `preview/core.js` (`track`) gravava apenas em `localStorage` sem enviar para `/api/telemetry/device` (Aptabase), e `Docker/src/routes/proxy.rs` não encaminhava `X-Forwarded-For`/`X-Real-IP` do cliente para o CDN Proxy.
 - **Arquivos alterados**: `preview/core.js`, `preview/app.js`, `preview/styles.css`, `Docker/src/routes/proxy.rs`.
 - **Validação**: `cargo test` (23/23), `bun build` (`preview/core.js` e `preview/app.js`), `./scripts/validate.sh` e `./scripts/build.sh` aprovados.
+
+### 16.6 Correção Definitiva de Capas, Histórico por Série, Player OSD/Clique, Busca/Favoritos, Aptabase e IP Real
+
+- **Causa raiz e correções**:
+  1. **Capas e `"null"`:** adicionada rota `/proxy/image` em `Docker/src/routes/proxy.rs` e `main.rs` para servir capas `http://` no preview HTTPS; `renderFavorites`, `renderSearchResults` e `renderHome` passaram a incluir `img`, e `cleanYear()` remove `"null"`.
+  2. **Player VOD (`stream_url`) e Duração:** `VodItem` e `EpisodeItem` em `xtream.rs` expõem `stream_url` (e não `primary_url`), o que impedia Filmes/Séries de iniciar vídeo real; `playVod`, `episodeMeta` e `mediaMetaFromKey` agora usam `primary_url || stream_url`, e `openVod` exibe `v.duration` vinda de `fetchVodInfo`.
+  3. **OSD e Clique no Player:** clicar na tela ou pressionar OK/setas com o OSD oculto (`info-off`) agora reexibe a barra de progresso e o badge de qualidade/tráfego (`.mini-hud` também oculta junto com `info-off`), sem fechar o player; removido `primary` de `#pPlayBtn` para uniformidade visual.
+  4. **Histórico/Continuar Assistindo por Série e Ordem:** `updated` normalizado para segundos Unix (`normSec`) e episódios agrupados por `series_id` em `progressEntries()`.
+  5. **Busca, Canais em Cards e Favoritos:** `.search-box` ampliada; canais em Busca e Favoritos renderizados como cards em `.row`; `fetchFavorites` normaliza `channel`/`tv` para `live`.
+  6. **Aptabase e IP Real:** `preview/core.js` envia `Mídia` e `navigator.userAgent` real (sem mascarar navegador como Roku), `telemetry.rs` diferencia navegador de Roku real, e `proxy.rs` encaminha `X-Forwarded-For`, `X-Real-IP` e `X-Client-IP`.
+- **Validação**: `cargo test` (23/23), `bun build`, `./scripts/validate.sh` e `./scripts/build.sh` aprovados.

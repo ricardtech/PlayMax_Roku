@@ -153,24 +153,20 @@
   };
 
   function track(eventName, props) {
+    var browserUa = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : P.userAgent;
     var base = {
       "Aplicativo": "PlayMax Roku",
       "Pacote": P.packageName,
       "Versão do Aplicativo": P.version,
       "Versão App": P.version,
-      "Dispositivo": "Smart TV/Roku",
-      "Navegador": "BrightScript",
       "MAC": S.device.mac,
-      "Marca": "Roku",
-      "Modelo": S.device.model,
-      "Sistema": "RokuOS",
-      "Tipo de Aparelho": "Smart TV",
       "Conexão": S.device.connection.type + " · " + S.device.connection.ssid,
       "Idioma": S.device.locale,
       "País": S.device.country,
       "Usuário": S.account.username
     };
     if (props) for (var k in props) if (Object.prototype.hasOwnProperty.call(props, k)) base[k] = props[k];
+    if (!base["Mídia"]) base["Mídia"] = base["Canal"] || base["Filme"] || base["Série"] || "";
     var ev = { event: eventName, props: base, ts: new Date().toISOString() };
     S.telemetry.unshift(ev);
     S.telemetry = S.telemetry.slice(0, 40);
@@ -183,13 +179,12 @@
           keepalive: true,
           body: JSON.stringify({
             device_id: S.device.mac,
-            platform: "roku",
+            platform: "web-preview",
             app_id: "playmax-roku",
             app_version: P.version,
-            user_agent: P.userAgent,
-            device_brand: "Roku",
-            os_name: "RokuOS",
-            device_type: "Smart TV",
+            user_agent: browserUa,
+            media_title: base["Mídia"] || undefined,
+            category: base["Categoria"] || undefined,
             event: eventName,
             props: base
           })
@@ -223,7 +218,7 @@
     dur = isFinite(dur) && dur > 0 ? dur : 0;
     var comp = !!completed || (dur > 10 && (time / dur >= 0.92 || time >= dur - 2));
     var key = progressKey(meta);
-    S.progress[key] = { time: Math.floor(time), duration: Math.floor(dur), completed: comp, updated: Date.now() };
+    S.progress[key] = { time: Math.floor(time), duration: Math.floor(dur), completed: comp, updated: Math.floor(Date.now() / 1000) };
     writeJSON("pm_roku_progress", S.progress);
     if (forceSave) syncProgress(meta, time, dur, comp);
   }
@@ -377,6 +372,7 @@
           var it = items[i]; if (!it || typeof it !== "object") continue;
           var tp = String(it.type || it.stream_type || "").toLowerCase();
           if (tp === "movie") tp = "vod";
+          if (tp === "channel" || tp === "tv") tp = "live";
           var id = it.id != null ? String(it.id) : (it.stream_id != null ? String(it.stream_id) : (it.series_id != null ? String(it.series_id) : ""));
           if (!tp || !id) continue;
           var key = tp + ":" + id;
@@ -403,7 +399,7 @@
     if (meta.type === "live") return;
     if (!existing || existing.completed) {
       var pos = Math.max(1, Math.floor(time || 1));
-      S.progress[progressKey(meta)] = { time: pos, duration: Math.floor(dur || 0), completed: false, updated: Date.now() };
+      S.progress[progressKey(meta)] = { time: pos, duration: Math.floor(dur || 0), completed: false, updated: Math.floor(Date.now() / 1000) };
       writeJSON("pm_roku_progress", S.progress);
       syncProgress(meta, pos, dur || 0, false);
     }
@@ -757,9 +753,13 @@
         for (var i = 0; i < S.data.vods.length; i++) {
           if (String(S.data.vods[i].id) === String(vodId)) {
             if (info.plot) S.data.vods[i].plot = info.plot;
-            if (info.year) S.data.vods[i].year = info.year;
+            if (info.duration) S.data.vods[i].duration = info.duration;
+            if (info.release_date && (!S.data.vods[i].year || String(S.data.vods[i].year).toLowerCase() === "null")) {
+              var ym = String(info.release_date).match(/^(\d{4})/);
+              if (ym) S.data.vods[i].year = ym[1];
+            }
+            if (info.year && String(info.year).toLowerCase() !== "null") S.data.vods[i].year = info.year;
             if (info.poster) S.data.vods[i].poster = info.poster;
-            if (info.duration_secs) S.data.vods[i].duration_secs = info.duration_secs;
             cb && cb(S.data.vods[i]);
             return;
           }

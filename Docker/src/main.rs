@@ -6,7 +6,7 @@ mod state;
 use axum::{
     extract::State,
     http::HeaderMap,
-    response::{Html, IntoResponse},
+    response::IntoResponse,
     routing::{get, post},
     Json, Router,
 };
@@ -98,6 +98,7 @@ async fn main() {
         )
         // Proxy com Auto-Failover & Tráfego
         .route("/proxy/stream", get(routes::proxy::stream_proxy))
+        .route("/proxy/image", get(routes::proxy::image_proxy))
         .route("/api/traffic", get(routes::traffic::get_traffic))
         .route("/health", get(routes::traffic::health))
         // Logos oficiais usados pela página raiz de diagnóstico
@@ -135,28 +136,15 @@ async fn robots_handler() -> impl IntoResponse {
 }
 
 async fn root_handler(State(state): State<Arc<AppState>>, headers: HeaderMap) -> impl IntoResponse {
-    let accept = headers
-        .get("accept")
+    // Sem página HTML de diagnóstico: a raiz devolve apenas o start.json do MSX.
+    // Robôs/crawlers recebem 404 para não indexarem nem consumirem telemetria.
+    let ua = headers
+        .get(axum::http::header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    if accept.contains("text/html") {
-        let ver = crate::config::APP_VERSION;
-        return Html(format!(
-            r#"<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="UTF-8"><title>PlayMax Roku API</title>
-<style>body{{background:#090d16;color:#f8fafc;font-family:system-ui,sans-serif;padding:40px;max-width:720px;margin:auto}}
-a{{color:#38bdf8;text-decoration:none}}li{{margin:10px 0}}code{{background:#1e293b;padding:2px 8px;border-radius:6px}}</style></head>
-<body><img src="/assets/logo.png" alt="PlayMax Roku" style="height:54px;margin-bottom:16px"><h1>PlayMax Roku API (Rust/Axum v{ver})</h1><p>Backend dedicado do canal Play Max Roku. Links de teste:</p><ul>
-<li><a href="/health">/health</a> (Saúde do serviço)</li>
-<li><a href="/api/traffic">/api/traffic</a> (Métricas em tempo real)</li>
-<li><a href="/api/dns/preference">/api/dns/preference</a> (Perfil DoH ativo)</li>
-<li><a href="/api/dns/resolve?host=painel.ricardtv.top">/api/dns/resolve</a> (Diagnóstico DoH dual-stack)</li>
-<li><a href="/version.json">/version.json</a> (Versão unificada)</li>
-</ul></body></html>"#
-        ))
-        .into_response();
+    if routes::msx::is_automated_bot(ua) {
+        return (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response();
     }
-
     let mac_address = services::mac::resolve_persistent_mac(&headers, None);
     let base = routes::msx::resolve_base_url(&headers, &state.config);
     Json(services::msx_builder::build_start_json(&base, &mac_address)).into_response()

@@ -149,7 +149,8 @@ pub async fn stream_proxy(
             if !client_ip.is_empty() {
                 req = req
                     .header("X-Forwarded-For", &client_ip)
-                    .header("X-Real-IP", &client_ip);
+                    .header("X-Real-IP", &client_ip)
+                    .header("X-Client-IP", &client_ip);
             }
             if let Some(r) = range_hdr {
                 req = req.header(header::RANGE, r);
@@ -388,6 +389,49 @@ pub fn is_safe_public_url(raw: &str) -> bool {
     }
 
     true
+}
+
+
+#[derive(Debug, Deserialize)]
+pub struct ImageProxyQuery {
+    pub url: String,
+}
+
+/// Proxy leve para capas/logos HTTP em previews HTTPS (com proteção SSRF).
+pub async fn image_proxy(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<ImageProxyQuery>,
+) -> impl IntoResponse {
+    let target = q.url.trim();
+    if !is_safe_public_url(target) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    match state.http.get(target).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            let ct = resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("image/jpeg")
+                .to_string();
+            if !ct.to_ascii_lowercase().starts_with("image/") {
+                return StatusCode::BAD_GATEWAY.into_response();
+            }
+            if let Ok(bytes) = resp.bytes().await {
+                return (
+                    StatusCode::OK,
+                    [
+                        (header::CONTENT_TYPE, ct),
+                        (header::CACHE_CONTROL, "public, max-age=86400".to_string()),
+                    ],
+                    bytes,
+                )
+                    .into_response();
+            }
+            StatusCode::BAD_GATEWAY.into_response()
+        }
+        _ => StatusCode::BAD_GATEWAY.into_response(),
+    }
 }
 
 #[cfg(test)]

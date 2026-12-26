@@ -13,9 +13,14 @@
 
   var PAGE_STEP = 60;
   var pageLimit = { live: PAGE_STEP, vod: PAGE_STEP, series: PAGE_STEP };
+  function cleanYear(y) { return (!y || String(y).trim().toLowerCase() === "null") ? "" : String(y).trim(); }
   function thumbImgHtml(url, cls) {
     if (!url || !/^https?:\/\//i.test(url)) return "";
-    return '<img class="' + (cls || "thumb-img") + '" src="' + esc(url) + '" alt="" loading="lazy" onerror="this.remove()">';
+    var src = url;
+    if (/^http:\/\//i.test(url) && typeof location !== "undefined" && location.protocol === "https:" && P.backendBase) {
+      src = P.backendBase + "/proxy/image?url=" + encodeURIComponent(url);
+    }
+    return '<img class="' + (cls || "thumb-img") + '" src="' + esc(src) + '" alt="" loading="lazy" onerror="this.remove()">';
   }
   function esc(v) { return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function initials(name) {
@@ -289,7 +294,7 @@
     if (key.indexOf("vod:") === 0) {
       var v = findVod(key.slice(4));
       if (!v) return null;
-      return { type: "vod", id: v.id, title: v.title, quality: v.quality, vod: v, category: catName(D.vod_categories, v.category_id), durationSec: 5400 };
+      return { type: "vod", id: v.id, title: v.title, quality: v.quality, primary_url: v.primary_url || v.stream_url || "", vod: v, category: catName(D.vod_categories, v.category_id), durationSec: durSecOf(v.duration) || 5400 };
     }
     if (key.indexOf("ep:") === 0) {
       var p = key.split(":");
@@ -300,35 +305,48 @@
     }
     return null;
   }
+  function normSec(u) {
+    if (!u) return 0;
+    if (typeof u === "string") { var t = Date.parse(u); return isFinite(t) ? Math.floor(t / 1000) : 0; }
+    var n = Number(u) || 0;
+    return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+  }
   function progressEntries() {
     var entries = [];
+    var seriesBest = {};
     Object.keys(S.progress).forEach(function (key) {
       var e = S.progress[key]; if (!e || !(Number(e.time) >= 1)) return;
-      var upd = (Number(e.updated) || 0);
-      if (typeof e.updated === "string") upd = Date.parse(e.updated) / 1000 || 0;
+      var upd = normSec(e.updated);
       if (key.indexOf("vod:") === 0) {
         var v = findVod(key.slice(4));
         if (v) entries.push({ kind: "vod", key: key, item: v, meta: mediaMetaFromKey(key), time: e.time, duration: e.duration || 0, completed: !!e.completed, updated: upd });
         else if (e.title) entries.push({ kind: "missing", key: key, title: e.title, time: e.time, duration: e.duration || 0, completed: !!e.completed, updated: upd });
       } else if (key.indexOf("ep:") === 0) {
         var p = key.split(":");
-        var sr = findSeries(p[1]);
+        var sid = p[1];
+        var sr = findSeries(sid);
         if (sr) {
-          var meta = mediaMetaFromKey(key);
-          if (meta) entries.push({ kind: "episode", key: key, item: sr, meta: meta, series: sr, series_id: sr.id, season: p[2], episode_num: p[3], time: e.time, duration: e.duration || 0, completed: !!e.completed, updated: upd });
+          var prev = seriesBest[sid];
+          if (!prev || upd >= prev.updated) {
+            seriesBest[sid] = { kind: "episode", key: key, item: sr, meta: mediaMetaFromKey(key) || { type: "series", id: sr.id, quality: sr.quality, title: sr.title }, series: sr, series_id: sr.id, season: p[2], episode_num: p[3], time: e.time, duration: e.duration || 0, completed: !!e.completed, updated: upd };
+          }
         }
       } else if (key.indexOf("series:") === 0) {
-        var s2 = findSeries(key.slice(7));
-        if (s2) entries.push({ kind: "series", key: key, item: s2, series: s2, time: e.time, duration: e.duration || 0, completed: !!e.completed, updated: upd });
+        var sid2 = key.slice(7);
+        var s2 = findSeries(sid2);
+        if (s2 && !seriesBest[sid2]) {
+          seriesBest[sid2] = { kind: "series", key: key, item: s2, meta: { type: "series", id: s2.id, quality: s2.quality, title: s2.title }, series: s2, series_id: s2.id, time: e.time, duration: e.duration || 0, completed: !!e.completed, updated: upd };
+        }
       }
     });
+    Object.keys(seriesBest).forEach(function (sid) { entries.push(seriesBest[sid]); });
     entries.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
     return entries;
   }
   function cardForVod(v, keyPrefix, extraKey) {
     var pr = S.progress["vod:" + v.id];
     var pct = pr && pr.duration ? Math.min(100, Math.round(pr.time / pr.duration * 100)) : 0;
-    var meta = (v.year || "—") + " · " + catName(D.vod_categories, v.category_id) + (pr && !pr.completed ? " · " + fmtTime(pr.time) : "");
+    var meta = (cleanYear(v.year) ? cleanYear(v.year) + " · " : "") + catName(D.vod_categories, v.category_id) + (pr && !pr.completed ? " · " + fmtTime(pr.time) : "");
     return cardHtml({ title: v.title, quality: v.quality, progress: pr && !pr.completed ? pr : null }, {
       cls: "poster", attrs: 'data-open-vod="' + esc(v.id) + '" data-info-vod="' + esc(v.id) + '"',
       key: keyPrefix + "-" + v.id, meta: meta
@@ -348,8 +366,8 @@
     var expires = PM.formatDateBR(S.account.expires_at);
     var status = S.account.status || "Ativo";
     var cont = progressEntries().filter(function (e) { return e.meta || e.kind === "missing"; }).slice(0, 8);
-    var recentV = D.vods.slice(0, 8);
-    var recentS = D.series.slice(0, 6);
+    var recentV = D.vods.slice(0, 12);
+    var recentS = D.series.slice(0, 12);
     var html = '<div class="welcome compact-welcome">' +
       '<img class="welcome-logo" src="assets/logo.png" alt="Play Max" onerror="this.style.display=\'none\'">' +
       '<div class="welcome-kicker">Bem-vindo ao Play Max</div>' +
@@ -465,7 +483,7 @@
     var ch = findChannel(id); if (!ch) { toast("Canal não encontrado"); return; }
     S.lastChannel = { id: String(ch.id), category_id: ch.category_id, name: ch.name };
     PM.writeJSON("pm_roku_last_channel", S.lastChannel);
-    PM.track("Reproduziu Canal", { "Canal": ch.name, "Categoria": catName(D.live_categories, ch.category_id), "Tipo": "Canal ao Vivo" });
+    PM.track("Reproduziu Canal", { "Mídia": ch.name, "Canal": ch.name, "Categoria": catName(D.live_categories, ch.category_id), "Tipo": "Canal ao Vivo" });
     openPlayer({ type: "live", id: ch.id, title: ch.name, quality: ch.quality, category: catName(D.live_categories, ch.category_id), primary_url: ch.primary_url || "", channel: ch }, opts || {});
   }
 
@@ -488,7 +506,7 @@
         return '<button class="card poster focusable" data-open-vod="' + esc(v.id) + '" data-info-vod="' + esc(v.id) + '" data-key="vod-' + esc(v.id) + '">' +
           '<div class="thumb">' + thumbImgHtml(v.poster || v.cover) + '<span class="init">' + esc(initials(v.title)) + '</span><span class="pill ' + qualityClass(v.quality) + '" style="position:absolute;left:8px;top:8px">' + esc(v.quality) + '</span>' +
           (PM.isFav("vod", v.id) ? '<span class="pill gold" style="position:absolute;right:8px;top:8px">★</span>' : '') + '</div>' +
-          '<div class="body"><div class="title">' + esc(v.title) + '</div><div class="meta">' + esc(v.year || "—") + ' · ' + esc(catName(D.vod_categories, v.category_id)) + (vp && !vp.completed ? ' · ' + fmtTime(vp.time) : '') + '</div>' +
+          '<div class="body"><div class="title">' + esc(v.title) + '</div><div class="meta">' + (cleanYear(v.year) ? esc(cleanYear(v.year)) + ' · ' : '') + esc(catName(D.vod_categories, v.category_id)) + (vp && !vp.completed ? ' · ' + fmtTime(vp.time) : '') + '</div>' +
           (vp && !vp.completed ? '<div class="progress-track"><div class="progress-fill" style="width:' + (vp.duration ? Math.min(100, Math.round(vp.time / vp.duration * 100)) : 8) + '%"></div></div>' : '') + '</div></button>';
       }).join("") + '</div>' + (list.length > pageLimit.vod ? '<div class="btn-row" style="margin-top:12px"><button class="btn focusable" data-load-more="vod" data-key="more-vod">Carregar mais (+' + Math.min(PAGE_STEP, list.length - pageLimit.vod) + ')</button></div>' : '') : '<div class="empty">Nenhum filme nesta categoria.</div>') +
       '</div><div class="detail-pane" id="mediaDetail"></div></div>';
@@ -498,7 +516,7 @@
     var box = document.getElementById("mediaDetail"); if (!box) return; var v = findVod(id); if (!v) return;
     var pr = S.progress["vod:" + v.id];
     box.innerHTML = '<div class="detail-kicker">FILME · ' + esc(v.quality) + '</div>' +
-      '<div class="big">' + esc(v.title) + '</div><div class="muted">' + esc(v.year || "—") + ' · ' + esc(catName(D.vod_categories, v.category_id)) + '</div>' +
+      '<div class="big">' + esc(v.title) + '</div><div class="muted">' + (cleanYear(v.year) ? esc(cleanYear(v.year)) + ' · ' : '') + esc(catName(D.vod_categories, v.category_id)) + (v.duration ? ' · ' + esc(v.duration) : '') + '</div>' +
       '<div class="muted plot">' + esc(v.plot) + '</div>' +
       '<div class="btn-row"><button class="btn primary focusable" data-play-vod="' + esc(v.id) + '" data-key="play-vod">' + (pr && !pr.completed ? "▶ Continuar (" + fmtTime(pr.time) + ")" : "▶ Assistir") + '</button>' +
       '<button class="btn focusable" data-fav-toggle="vod|' + esc(v.id) + '|' + esc(v.title) + '" data-key="fav-vod">' + (PM.isFav("vod", v.id) ? "★ Remover" : "☆ Favoritar") + '</button></div>';
@@ -513,7 +531,7 @@
     }
     S.modal = { type: "vod", id: id };
     modalEl.classList.add("on");
-    modalEl.innerHTML = '<div class="modal-card"><div class="modal-head"><div><h2>' + esc(v.title) + '</h2><div class="muted">' + esc(v.year || "—") + ' · ' + esc(catName(D.vod_categories, v.category_id)) + ' · ' + esc(v.quality) + '</div></div><span class="pill gold">FILME</span></div>' +
+    modalEl.innerHTML = '<div class="modal-card"><div class="modal-head"><div><h2>' + esc(v.title) + '</h2><div class="muted">' + (cleanYear(v.year) ? esc(cleanYear(v.year)) + ' · ' : '') + esc(catName(D.vod_categories, v.category_id)) + (v.duration ? ' · ' + esc(v.duration) : '') + ' · ' + esc(v.quality) + '</div></div><span class="pill gold">FILME</span></div>' +
       '<p class="plot">' + esc(v.plot) + '</p>' +
       '<div class="btn-row"><button class="btn primary focusable" data-play-vod="' + esc(v.id) + '" data-key="modal-play">' + (S.progress["vod:" + v.id] && !S.progress["vod:" + v.id].completed && S.progress["vod:" + v.id].time > 5 ? "▶ Continuar (" + fmtTime(S.progress["vod:" + v.id].time) + ")" : "▶ Assistir agora") + '</button>' +
       '<button class="btn focusable" data-fav-toggle="vod|' + esc(v.id) + '|' + esc(v.title) + '" data-key="modal-fav">' + (PM.isFav("vod", v.id) ? "★ Remover dos favoritos" : "☆ Adicionar aos favoritos") + '</button>' +
@@ -525,8 +543,8 @@
   function playVod(id, opts) {
     var v = findVod(id); if (!v) return;
     closeModal();
-    var meta = { type: "vod", id: v.id, title: v.title, quality: v.quality, primary_url: v.primary_url || "", vod: v, category: catName(D.vod_categories, v.category_id), durationSec: 5400 };
-    PM.track("Reproduziu Filme", { "Filme": v.title, "Categoria": meta.category, "Tipo": "Filme" });
+    var meta = { type: "vod", id: v.id, title: v.title, quality: v.quality, primary_url: v.primary_url || v.stream_url || "", vod: v, category: catName(D.vod_categories, v.category_id), durationSec: durSecOf(v.duration) || 5400 };
+    PM.track("Reproduziu Filme", { "Mídia": v.title, "Filme": v.title, "Categoria": meta.category, "Tipo": "Filme" });
     openPlayer(meta, opts || {});
   }
 
@@ -614,7 +632,7 @@
     return {
       type: "episode", id: ep.id, series_id: series.id, season: ep.season, episode_num: ep.episode_num,
       title: series.title + " · T" + ep.season + "E" + ep.episode_num + " · " + ep.title,
-      quality: series.quality, primary_url: ep.primary_url || "", episode: ep, series: series, seriestitle: series.title,
+      quality: series.quality, primary_url: ep.primary_url || ep.stream_url || "", episode: ep, series: series, seriestitle: series.title,
       category: catName(D.series_categories, series.category_id),
       durationSec: durSecOf(ep.duration) || 2700
     };
@@ -623,7 +641,7 @@
     var fe = findEpisode(seriesId, epId); if (!fe) return;
     closeModal();
     var meta = episodeMeta(fe.series, fe.ep);
-    PM.track("Reproduziu Série", { "Série": fe.series.title, "Episódio": "T" + fe.ep.season + "E" + fe.ep.episode_num + " " + fe.ep.title, "Temporada": fe.ep.season, "Número do Episódio": fe.ep.episode_num, "Categoria": meta.category, "Tipo": "Episódio" });
+    PM.track("Reproduziu Série", { "Mídia": fe.series.title, "Série": fe.series.title, "Episódio": "T" + fe.ep.season + "E" + fe.ep.episode_num + " " + fe.ep.title, "Temporada": fe.ep.season, "Número do Episódio": fe.ep.episode_num, "Categoria": meta.category, "Tipo": "Episódio" });
     openPlayer(meta, opts || {});
   }
 
@@ -682,13 +700,13 @@
     var html = '<h1>Favoritos</h1><div class="sub">Seus canais, filmes e séries favoritos.</div>';
     if (!favs.length) html += '<div class="empty">Você ainda não tem favoritos. Pressione ★ Favoritar em canais, filmes ou séries.</div>';
     if (chs.length) html += '<div class="sec-head"><h2>Canais</h2><span>' + chs.length + ' itens</span></div><div class="row">' + chs.map(function (c, i) {
-      return cardHtml({ title: c.name, quality: c.quality }, { attrs: 'data-play-channel="' + esc(c.id) + '" data-info-channel="' + esc(c.id) + '"', key: "favc-" + i, meta: catName(D.live_categories, c.category_id) });
+      return cardHtml({ title: c.name, quality: c.quality, img: c.logo || "" }, { attrs: 'data-play-channel="' + esc(c.id) + '" data-info-channel="' + esc(c.id) + '"', key: "favc-" + i, meta: catName(D.live_categories, c.category_id) });
     }).join("") + '</div>';
     if (vods.length) html += '<div class="sec-head"><h2>Filmes</h2><span>' + vods.length + ' itens</span></div><div class="row">' + vods.map(function (v, i) {
-      return cardHtml({ title: v.title, quality: v.quality }, { cls: "poster", attrs: 'data-open-vod="' + esc(v.id) + '" data-info-vod="' + esc(v.id) + '"', key: "favv-" + i, meta: v.year + " · " + catName(D.vod_categories, v.category_id) });
+      return cardHtml({ title: v.title, quality: v.quality, img: v.poster || v.cover || "" }, { cls: "poster", attrs: 'data-open-vod="' + esc(v.id) + '" data-info-vod="' + esc(v.id) + '"', key: "favv-" + i, meta: (cleanYear(v.year) ? cleanYear(v.year) + " · " : "") + catName(D.vod_categories, v.category_id) });
     }).join("") + '</div>';
     if (sers.length) html += '<div class="sec-head"><h2>Séries</h2><span>' + sers.length + ' itens</span></div><div class="row">' + sers.map(function (s, i) {
-      return cardHtml({ title: s.title, quality: s.quality }, { cls: "poster", attrs: 'data-open-series="' + esc(s.id) + '" data-info-series="' + esc(s.id) + '"', key: "favs-" + i, meta: s.episodes.length + " episódios" });
+      return cardHtml({ title: s.title, quality: s.quality, img: s.cover || s.poster || "" }, { cls: "poster", attrs: 'data-open-series="' + esc(s.id) + '" data-info-series="' + esc(s.id) + '"', key: "favs-" + i, meta: catName(D.series_categories, s.category_id) });
     }).join("") + '</div>';
     if (favs.length) html += '<div class="sec-head"><h2>Gerenciar</h2><span></span></div><div class="btn-row"><button class="btn danger focusable" data-click="clear-favs" data-key="clear-favs">Remover todos os favoritos</button></div>';
     view.className = "view"; view.innerHTML = html;
@@ -758,14 +776,14 @@
     var vods = D.vods.filter(function (v) { return v.title.toLowerCase().indexOf(q) >= 0 || (v.plot || "").toLowerCase().indexOf(q) >= 0; });
     var sers = D.series.filter(function (s) { return s.title.toLowerCase().indexOf(q) >= 0 || (s.plot || "").toLowerCase().indexOf(q) >= 0; });
     var html = '';
-    if (chs.length) html += '<div class="sec-head"><h2>Canais</h2><span>' + chs.length + ' resultados</span></div><div class="ch-list">' + chs.map(function (c, i) {
-      return '<button class="ch-item focusable" data-play-channel="' + esc(c.id) + '" data-info-channel="' + esc(c.id) + '" data-key="srch-ch-' + i + '"><span class="logo">' + esc(initials(c.name)) + '</span><span class="nm">' + esc(c.name) + '</span><span class="pill ' + qualityClass(c.quality) + '">' + esc(c.quality) + '</span></button>';
+    if (chs.length) html += '<div class="sec-head"><h2>Canais</h2><span>' + chs.length + ' resultados</span></div><div class="row">' + chs.slice(0, 40).map(function (c, i) {
+      return cardHtml({ title: c.name, quality: c.quality, img: c.logo || "" }, { attrs: 'data-play-channel="' + esc(c.id) + '" data-info-channel="' + esc(c.id) + '"', key: "srch-ch-" + i, meta: catName(D.live_categories, c.category_id) });
     }).join("") + '</div>';
-    if (vods.length) html += '<div class="sec-head"><h2>Filmes</h2><span>' + vods.length + ' resultados</span></div><div class="row">' + vods.map(function (v, i) {
-      return cardHtml({ title: v.title, quality: v.quality }, { cls: "poster", attrs: 'data-open-vod="' + esc(v.id) + '" data-info-vod="' + esc(v.id) + '"', key: "srch-v-" + i, meta: v.year + " · " + catName(D.vod_categories, v.category_id) });
+    if (vods.length) html += '<div class="sec-head"><h2>Filmes</h2><span>' + vods.length + ' resultados</span></div><div class="row">' + vods.slice(0, 40).map(function (v, i) {
+      return cardHtml({ title: v.title, quality: v.quality, img: v.poster || v.cover || "" }, { cls: "poster", attrs: 'data-open-vod="' + esc(v.id) + '" data-info-vod="' + esc(v.id) + '"', key: "srch-v-" + i, meta: (cleanYear(v.year) ? cleanYear(v.year) + " · " : "") + catName(D.vod_categories, v.category_id) });
     }).join("") + '</div>';
-    if (sers.length) html += '<div class="sec-head"><h2>Séries</h2><span>' + sers.length + ' resultados</span></div><div class="row">' + sers.map(function (s, i) {
-      return cardHtml({ title: s.title, quality: s.quality }, { cls: "poster", attrs: 'data-open-series="' + esc(s.id) + '" data-info-series="' + esc(s.id) + '"', key: "srch-s-" + i, meta: s.episodes.length + " episódios" });
+    if (sers.length) html += '<div class="sec-head"><h2>Séries</h2><span>' + sers.length + ' resultados</span></div><div class="row">' + sers.slice(0, 40).map(function (s, i) {
+      return cardHtml({ title: s.title, quality: s.quality, img: s.cover || s.poster || "" }, { cls: "poster", attrs: 'data-open-series="' + esc(s.id) + '" data-info-series="' + esc(s.id) + '"', key: "srch-s-" + i, meta: catName(D.series_categories, s.category_id) });
     }).join("") + '</div>';
     box.innerHTML = html || '<div class="empty">Nada encontrado para "' + esc(S.searchQuery) + '".</div>';
   }
@@ -875,8 +893,9 @@
       applyInitialSeek();
     };
     videoEl.onplaying = function () {
-      playerEl.classList.add("playing-real");
-      if (S.player) { S.player.stalled = false; S.player.playing = true; updatePlayerView(); }
+      if (videoEl.videoWidth > 0) playerEl.classList.add("playing-real");
+      else { playerEl.classList.remove("playing-real"); var st = document.getElementById("pState"); if (st) st.textContent = "Áudio ativo · Vídeo HEVC/MKV não decodificado neste navegador (OK na TV Roku)"; }
+      if (S.player) { S.player.stalled = false; S.player.playing = true; if (videoEl.videoWidth > 0) updatePlayerView(); }
     };
     videoEl.onwaiting = function () {
       if (S.player) { S.player.stalled = true; updatePlayerView(); }
@@ -1134,6 +1153,10 @@
   }
 
   /* ============================ EVENTOS / REMOTE ============================ */
+  if (playerEl) playerEl.addEventListener("click", function (ev) {
+    if (!S.player) return;
+    if (!ev.target.closest("button,.player-drawer")) showPlayerOsd();
+  });
   document.addEventListener("click", function (ev) {
     var t = ev.target.closest("[data-player-action],[data-player-season],[data-player-episode],[data-player-drawer-close],[data-nav],[data-click],[data-live-cat],[data-vod-cat],[data-series-cat],[data-play-channel],[data-open-vod],[data-open-series],[data-play-vod],[data-play-episode],[data-play-game],[data-fav-toggle],[data-resume-idx],[data-resume-key],[data-season],[data-modal-close],[data-load-more]");
     if (!t) return;
@@ -1233,22 +1256,29 @@
         return;
       }
       if (S.player) {
+        var osdHidden = playerEl.classList.contains("info-off");
         if (S.player.live) {
-          if (action === "ok") closePlayer("back");
-          else if (action === "back") closePlayer("back");
+          if (action === "back") closePlayer("back");
           else if (action === "home") closePlayer("home");
-          else if (action === "info" || action === "up" || action === "down") playerEl.classList.toggle("info-off");
-          /* play, rew, ff, left e right são ignorados em canais ao vivo */
+          else if (action === "info") { if (osdHidden) showPlayerOsd(); else playerEl.classList.add("info-off"); }
+          else if (action === "ok" || action === "up" || action === "down" || action === "left" || action === "right") {
+            if (osdHidden) showPlayerOsd();
+            else if (action === "ok") activateFocus();
+          }
           return;
         }
-        if (action === "ok") activateFocus();
-        else if (action === "play") togglePlay();
+        if (osdHidden && (action === "ok" || action === "up" || action === "down" || action === "left" || action === "right" || action === "info")) {
+          showPlayerOsd();
+          return;
+        }
+        if (action === "ok") { showPlayerOsd(); activateFocus(); }
+        else if (action === "play") { showPlayerOsd(); togglePlay(); }
         else if (action === "back") { if (S.player.drawerOpen) closePlayerDrawer(); else closePlayer("back"); }
         else if (action === "home") closePlayer("home");
-        else if (action === "rew") seekBy(-10);
-        else if (action === "ff") seekBy(10);
-        else if (action === "info") playerEl.classList.toggle("info-off");
-        else if (action === "left" || action === "right" || action === "up" || action === "down") moveFocus(action);
+        else if (action === "rew") { showPlayerOsd(); seekBy(-10); }
+        else if (action === "ff") { showPlayerOsd(); seekBy(10); }
+        else if (action === "info") { if (osdHidden) showPlayerOsd(); else playerEl.classList.add("info-off"); }
+        else if (action === "left" || action === "right" || action === "up" || action === "down") { showPlayerOsd(); moveFocus(action); }
         return;
       }
       if (S.modal) {
@@ -1305,8 +1335,11 @@
       return;
     }
     if (S.screen !== "player" && !S.player && !S.modal) {
-      renderScreen();
-      if (stage === "bootstrap") focusFirst();
+      var shouldRender = (stage === "bootstrap" || stage === "sync" || stage === S.screen || (stage === "sports" && S.screen === "home") || S.screen === "search" || S.screen === "favorites" || S.screen === "history");
+      if (shouldRender) {
+        renderScreen();
+        if (stage === "bootstrap") focusFirst();
+      }
     }
   }
   function enterHomeAfterAuth() {

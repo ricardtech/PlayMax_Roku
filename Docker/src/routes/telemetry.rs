@@ -132,18 +132,26 @@ pub async fn report_device(
     }
 
     let mut detected = device_detector::detect_device(payload.platform.as_deref(), ua);
-    let is_roku = detected.os_family.eq_ignore_ascii_case("RokuOS")
-        || payload
-            .platform
-            .as_deref()
-            .map(|p| p.to_ascii_lowercase().contains("roku"))
-            .unwrap_or(false)
-        || payload
-            .app_id
-            .as_deref()
-            .map(|a| a.to_ascii_lowercase().contains("roku"))
-            .unwrap_or(false)
-        || ua.to_ascii_lowercase().contains("roku");
+    let ua_lower = ua.to_ascii_lowercase();
+    let is_web_browser = ua_lower.contains("mozilla/")
+        && (ua_lower.contains("chrome")
+            || ua_lower.contains("firefox")
+            || ua_lower.contains("safari")
+            || ua_lower.contains("edg/"))
+        && !ua_lower.contains("roku");
+    let is_roku = !is_web_browser
+        && (detected.os_family.eq_ignore_ascii_case("RokuOS")
+            || ua_lower.contains("roku")
+            || payload
+                .platform
+                .as_deref()
+                .map(|p| p.to_ascii_lowercase().contains("roku"))
+                .unwrap_or(false)
+            || payload
+                .app_id
+                .as_deref()
+                .map(|a| a.to_ascii_lowercase().contains("roku"))
+                .unwrap_or(false));
     // O canal nativo PlayMax Roku sempre é identificado como Roku/RokuOS/BrightScript,
     // mesmo que o User-Agent venha vazio ou personalizado.
     if is_roku {
@@ -279,6 +287,17 @@ pub async fn report_device(
     }
     if let Some(ch) = payload.current_channel.as_ref().or(payload.media_title.as_ref()) {
         props["Mídia"] = json!(ch);
+    } else if !props.get("Mídia").and_then(|v| v.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false) {
+        let fallback_media = props
+            .get("Canal")
+            .or_else(|| props.get("Filme"))
+            .or_else(|| props.get("Série"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Some(m) = fallback_media {
+            props["Mídia"] = json!(m);
+        }
     }
     if let Some(id) = &payload.media_id {
         props["ID da Mídia"] = json!(id);
