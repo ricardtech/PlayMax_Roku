@@ -144,7 +144,7 @@ pub async fn stream_proxy(
                 .get(candidate)
                 .header(header::USER_AGENT, &iptv_ua);
             if send_origin {
-                req = req.header(header::ORIGIN, &state.config.public_msx_url);
+                req = req.header(header::ORIGIN, &state.config.public_roku_url);
             }
             if !client_ip.is_empty() {
                 req = req

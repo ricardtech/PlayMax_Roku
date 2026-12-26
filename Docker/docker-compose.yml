@@ -13,7 +13,7 @@ services:
     environment:
       PORT: ${PORT:-3081}
       RUST_LOG: ${RUST_LOG:-playmax_roku_api=info,tower_http=info}
-      PUBLIC_MSX_URL: ${PUBLIC_MSX_URL}
+      PUBLIC_ROKU_URL: ${PUBLIC_ROKU_URL}
       PAINEL_URL: ${PAINEL_URL}
       PAINEL_INTERNAL_URL: ${PAINEL_INTERNAL_URL:-}
       ADMIN_API_TOKEN: ${ADMIN_API_TOKEN}

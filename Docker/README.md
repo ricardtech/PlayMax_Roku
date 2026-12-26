@@ -25,7 +25,7 @@ Docker/
 ├── public/assets/                 # logo/bg usados na página raiz de diagnóstico
 └── src/
     ├── main.rs                    # rotas Axum, CORS, /health, /version.json
-    ├── config.rs                  # PORT=3081, PUBLIC_MSX_URL, PAINEL_URL, DOH_PROFILE...
+    ├── config.rs                  # PORT=3081, PUBLIC_ROKU_URL, PAINEL_URL, DOH_PROFILE...
     ├── state.rs                   # caches Moka/SWR, cliente HTTP com DoH, shortlinks
     ├── routes/
     │   ├── msx.rs                 # /api/app/* (bootstrap, catálogos, EPG, favoritos/progresso)
@@ -140,7 +140,7 @@ Todas estão documentadas em `.env.example` e consumidas via `${VAR}` no Compose
 | :--- | :--- | :--- |
 | `PORT` | `3081` | Porta interna do container (nunca publicada no host) |
 | `RUST_LOG` | `playmax_roku_api=info,tower_http=info` | Filtro de logs |
-| `PUBLIC_MSX_URL` | obrigatório (`.env`) | URL pública do backend (`https://roku-api.ricardtv.top`), usada como `Origin` no proxy |
+| `PUBLIC_ROKU_URL` | obrigatório (`.env`) | URL pública do backend (`https://roku-api.ricardtv.top`), usada como `Origin` no proxy |
 | `PAINEL_URL` | obrigatório (`.env`) | URL do Painel Unificado v2 |
 | `PAINEL_INTERNAL_URL` | vazio | URL interna opcional do Painel na rede Docker (timeout curto + fallback) |
 | `ADMIN_API_TOKEN` | obrigatório (`.env`) | Token do encurtador (`/api/shortener`) |

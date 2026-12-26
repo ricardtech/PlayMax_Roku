@@ -21,7 +21,7 @@ pub fn app_version_label() -> String {
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub port: u16,
-    pub public_msx_url: String,
+    pub public_roku_url: String,
     pub painel_url: String,
     pub painel_internal_url: Option<String>,
     pub admin_api_token: String,
@@ -40,7 +40,7 @@ impl AppConfig {
             .and_then(|v| v.parse::<u16>().ok())
             .unwrap_or(DEFAULT_PORT);
 
-        let public_msx_url = env::var("PUBLIC_MSX_URL")
+        let public_roku_url = env::var("PUBLIC_ROKU_URL")
             .unwrap_or_else(|_| "https://roku-api.ricardtv.top".to_string())
             .trim_end_matches('/')
             .to_string();
@@ -81,7 +81,7 @@ impl AppConfig {
 
         Self {
             port,
-            public_msx_url,
+            public_roku_url,
             painel_url,
             painel_internal_url,
             admin_api_token,

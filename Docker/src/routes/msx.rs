@@ -190,7 +190,7 @@ pub fn resolve_base_url(headers: &HeaderMap, cfg: &AppConfig) -> String {
             return format!("https://{host_clean}");
         }
     }
-    cfg.public_msx_url.clone()
+    cfg.public_roku_url.clone()
 }
 
 /// Bloqueia robôs, crawlers, scanners e ferramentas CLI antes de consultar o Painel Unificado.

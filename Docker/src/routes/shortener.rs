@@ -89,7 +89,7 @@ pub async fn create_short_link(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(&state.config.public_msx_url)
+        .unwrap_or(&state.config.public_roku_url)
         .to_string();
 
     if !target.starts_with("https://") && !target.starts_with("http://") {
@@ -143,7 +143,7 @@ pub async fn create_short_link(
     state.persist_shortlinks().await;
 
     let resp = CreateShortLinkResponse {
-        short_url: format!("{}/s/{code}", state.config.public_msx_url),
+        short_url: format!("{}/s/{code}", state.config.public_roku_url),
         painel_short_url: format!("{}/s/{code}", state.config.painel_url),
         code,
         target_url: target,
