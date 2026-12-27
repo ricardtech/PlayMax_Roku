@@ -1,4 +1,4 @@
-/* Play Max Roku — núcleo do preview: identidade, estado, sincronização e telemetria */
+/* Play Max - Roku — núcleo do preview: identidade, estado, sincronização e telemetria */
 (function () {
   "use strict";
   var LS = window.localStorage;
@@ -155,7 +155,7 @@
   function track(eventName, props) {
     var browserUa = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : P.userAgent;
     var base = {
-      "Aplicativo": "PlayMax Roku",
+      "Aplicativo": "Play Max - Roku",
       "Pacote": P.packageName,
       "Versão do Aplicativo": P.version,
       "Versão App": P.version,
@@ -254,7 +254,7 @@
       current_time: Math.floor(time),
       duration: Math.floor(dur || 0),
       completed: !!completed,
-      device: "Play Max Roku",
+      device: "Play Max - Roku",
       app_version: P.version,
       platform: "Roku"
     };
@@ -585,7 +585,7 @@
     var body = {
       mac: m, device_code: m, device_id: m, device_type: "Smart TV",
       device_model: "Roku DVP", device_brand: "Roku", os_family: "RokuOS",
-      app_name: "Play Max Roku", app_version: P.version, version_code: versionCodeOf(P),
+      app_name: "Play Max - Roku", app_version: P.version, version_code: versionCodeOf(P),
       platform: "Roku", package_name: P.packageName
     };
     fetch(P.apiBase + "/auth", {

@@ -9,7 +9,7 @@ pub fn build_start_json(base: &str, mac_address: &str) -> Value {
     let mac_q = urlencoding::encode(mac_address);
 
     json!({
-        "name": "PlayMax TV",
+        "name": "Play Max TV",
         "version": crate::config::APP_VERSION,
         "parameter": format!("content:{base}/msx/entry.json?device_id={mac_q}"),
         "welcome": "none",
@@ -28,7 +28,7 @@ pub fn build_entry_json(base: &str, mac_address: &str) -> Value {
     let link_action = format!("link:{base}/app/index.html?device_id={mac_q}");
     json!({
         "type": "pages",
-        "headline": "PlayMax TV",
+        "headline": "Play Max TV",
         "ready": {
             "action": link_action
         },
@@ -40,7 +40,7 @@ pub fn build_entry_json(base: &str, mac_address: &str) -> Value {
                         "layout": "1,2,4,2",
                         "icon": "live-tv",
                         "color": "msx-blue",
-                        "label": "Entrar no PlayMax TV",
+                        "label": "Entrar no Play Max TV",
                         "action": format!("link:{base}/app/index.html?device_id={mac_q}")
                     }
                 ]
@@ -55,7 +55,7 @@ pub fn build_menu_json(base: &str, mac_address: &str) -> Value {
 
     json!({
         "logo": format!("{base}/assets/logo.png"),
-        "headline": "PlayMax TV",
+        "headline": "Play Max TV",
         "extension": format!("{{col:msx-white}}MAC: {mac_address} • v{}", crate::config::APP_VERSION),
         "background": format!("{base}/assets/bg.svg"),
         "menu": [
@@ -107,7 +107,7 @@ pub fn build_home_json(
     if !account.authenticated {
         return json!({
             "type": "pages",
-            "headline": "PlayMax TV",
+            "headline": "Play Max TV",
             "extension": format!("{{col:msx-yellow}}MAC: {mac_address}"),
             "pages": [
                 {
@@ -142,7 +142,7 @@ pub fn build_home_json(
         });
     }
 
-    let hero_title = featured_vod.map(|v| v.title.as_str()).unwrap_or("PlayMax TV 4K");
+    let hero_title = featured_vod.map(|v| v.title.as_str()).unwrap_or("Play Max TV 4K");
     let hero_plot = featured_vod
         .and_then(|v| v.plot.as_deref())
         .unwrap_or("Streaming inteligente com failover automático, detecção de qualidade e suporte para Smart TVs.");
@@ -228,7 +228,7 @@ pub fn build_home_json(
 
     json!({
         "type": "pages",
-        "headline": "PlayMax TV",
+        "headline": "Play Max TV",
         "extension": format!("{{col:msx-white}}MAC: {mac_address}  |  Venc: {}", account.expires_at),
         "pages": [{ "items": items }]
     })

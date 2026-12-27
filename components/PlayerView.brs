@@ -1,4 +1,4 @@
-' PlayMax Roku - Player SceneGraph (HUD compacto, barra de controles, progresso v2)
+' Play Max - Roku - Player SceneGraph (HUD compacto, barra de controles, progresso v2)
 sub init()
     m.video = m.top.findNode("video")
     m.osd = m.top.findNode("osd")
@@ -203,7 +203,7 @@ function proxyUrlFor(raw as String) as String
         osVer = PMToStr(PMGetAA(m.device, "osVersion", ""))
         if osVer = "" then osVer = "11.0"
         ' Query Roku: o Video node nao envia headers customizados,
-        ' entao o backend monta o UA Roku/DVP-{os} (PlayMax Roku {app}) no CDN Proxy.
+        ' entao o backend monta o UA Roku/DVP-{os} (Play Max - Roku {app}) no CDN Proxy.
         params = {
             url: raw,
             title: m.title,
@@ -810,7 +810,7 @@ sub sendProgress(force as Boolean, curPos as Float, dur as Float, completed as B
         current_time: curMs,
         duration: durMs,
         completed: completed,
-        device: "Play Max Roku"
+        device: "Play Max - Roku"
     }
     url = PMBuildUrl(PMToStr(PMGetAA(m.cfg, "apiBase", "https://painel.ricardtv.top/api/v2")), "/progress", { profile_id: m.profileId })
     headers = PMApiHeaders(m.cfg, m.device)

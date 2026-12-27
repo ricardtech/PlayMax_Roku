@@ -1,6 +1,6 @@
 [package]
 name = "playmax-roku-api"
-version = "8.0.1"
+version = "8.0.2"
 edition = "2021"
 description = "Backend dedicado do canal Play Max Roku (Axum + Tokio): autenticação via Painel v2, catálogos Xtream, proxy HLS/MP4 com failover, DoH dual-stack e telemetria"
 

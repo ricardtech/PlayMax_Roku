@@ -1,4 +1,4 @@
-' Play Max Roku - controle principal da cena (Home, TV ao Vivo, Filmes, Series, Esportes, Favoritos, Historico, Busca, Config)
+' Play Max - Roku - controle principal da cena (Home, TV ao Vivo, Filmes, Series, Esportes, Favoritos, Historico, Busca, Config)
 sub init()
     m.cfg = PMConfig()
     m.identity = PMGetIdentity(m.cfg)
@@ -295,7 +295,7 @@ sub requestAuth()
         device_model: m.device.model,
         device_brand: "Roku",
         os_family: "RokuOS",
-        app_name: "Play Max Roku",
+        app_name: "Play Max - Roku",
         app_version: m.appVersion,
         version_code: m.appVersionCode,
         platform: "Roku",

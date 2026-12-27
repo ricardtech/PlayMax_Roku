@@ -1,4 +1,4 @@
-' Helpers comuns do Play Max Roku
+' Helpers comuns do Play Max - Roku
 function PMIsAA(v as Dynamic) as Boolean
     if v = invalid then return false
     t = type(v)

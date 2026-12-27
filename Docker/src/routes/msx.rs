@@ -558,7 +558,7 @@ pub async fn get_channel_epg(
     Json(serde_json::json!({ "items": items }))
 }
 
-/// Endpoint JSON unificado para o WebApp full-screen do PlayMax TV (`/app/index.html`).
+/// Endpoint JSON unificado para o WebApp full-screen do Play Max TV (`/app/index.html`).
 pub async fn get_app_bootstrap(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,

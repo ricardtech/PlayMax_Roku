@@ -1,4 +1,4 @@
-//! Resolvedor DNS Anti-Bloqueio (DoH / DNS-over-HTTPS) para o Play Max Roku.
+//! Resolvedor DNS Anti-Bloqueio (DoH / DNS-over-HTTPS) para o Play Max - Roku.
 //!
 //! Perfis (mesma numeração do app Android / Roku):
 //! - `0`: Cloudflare DoH (padrão) — `https://cloudflare-dns.com/dns-query?name=...&type=...`

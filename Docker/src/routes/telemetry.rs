@@ -27,7 +27,7 @@ pub struct DeviceTelemetryPayload {
     pub connection_type: Option<String>,
     pub speed_mbps: Option<f64>,
     pub ping_ms: Option<u64>,
-    /// Informações detalhadas do Roku OS / PlayMax Roku (ou outra plataforma).
+    /// Informações detalhadas do Roku OS / Play Max - Roku (ou outra plataforma).
     pub device_model: Option<String>,
     pub device_brand: Option<String>,
     pub os_name: Option<String>,
@@ -58,7 +58,7 @@ fn non_empty(value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Normaliza nomes de eventos vindos do PlayMax Roku / WebApp / MSX para os nomes oficiais do Aptabase.
+/// Normaliza nomes de eventos vindos do Play Max - Roku / WebApp / MSX para os nomes oficiais do Aptabase.
 fn map_event_name(raw: Option<&str>) -> &'static str {
     let normalized = raw.map(|s| s.trim().to_ascii_lowercase());
     match normalized.as_deref() {
@@ -105,7 +105,7 @@ fn map_event_name(raw: Option<&str>) -> &'static str {
     }
 }
 
-/// Recebe telemetria do PlayMax Roku / Interaction Plugin do MSX / WebApp, identifica a plataforma e envia ao Aptabase.
+/// Recebe telemetria do Play Max - Roku / Interaction Plugin do MSX / WebApp, identifica a plataforma e envia ao Aptabase.
 pub async fn report_device(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -152,7 +152,7 @@ pub async fn report_device(
                 .as_deref()
                 .map(|a| a.to_ascii_lowercase().contains("roku"))
                 .unwrap_or(false));
-    // O canal nativo PlayMax Roku sempre é identificado como Roku/RokuOS/BrightScript,
+    // O canal nativo Play Max - Roku sempre é identificado como Roku/RokuOS/BrightScript,
     // mesmo que o User-Agent venha vazio ou personalizado.
     if is_roku {
         detected.brand = "Roku".to_string();
@@ -219,8 +219,8 @@ pub async fn report_device(
 
     let app_ver = payload.app_version.as_deref().unwrap_or(crate::config::APP_VERSION);
     let client_ip = aptabase::extract_client_ip(&headers);
-    // Backend dedicado ao canal Roku: identidade sempre PlayMax Roku.
-    let app_label = "PlayMax Roku";
+    // Backend dedicado ao canal Roku: identidade sempre Play Max - Roku.
+    let app_label = "Play Max - Roku";
     let package_name = "top.ricardtv.roku";
     let version_label = if is_roku {
         app_ver.to_string()
@@ -457,7 +457,7 @@ pub async fn report_error(
         "Modelo": model,
         "Sistema": err_os,
         "Navegador": if is_roku { "BrightScript".to_string() } else { detected.browser_engine.clone() },
-        "Aplicativo": "PlayMax Roku",
+        "Aplicativo": "Play Max - Roku",
         "Pacote": "top.ricardtv.roku",
         "Mídia": payload.channel_or_title,
         "URL": payload.stream_url,

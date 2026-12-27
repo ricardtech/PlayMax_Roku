@@ -1,4 +1,4 @@
-/* Play Max Roku Preview — telas, navegação, player com controles e teste de MAC */
+/* Play Max - Roku Preview — telas, navegação, player com controles e teste de MAC */
 (function () {
   "use strict";
   var PM = window.PM, S = PM.S, D = S.data, P = PM.P;

@@ -1,4 +1,4 @@
-' Camada de rede do Play Max Roku - ApiTask assincrona com TLS e timeout
+' Camada de rede do Play Max - Roku - ApiTask assincrona com TLS e timeout
 function PMApiHeaders(cfg as Object, device as Object) as Object
     return {
         "Accept": "application/json",

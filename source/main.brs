@@ -1,4 +1,4 @@
-' Play Max Roku - entrypoint do canal
+' Play Max - Roku - entrypoint do canal
 sub Main(args as Dynamic)
     showChannelSGScreen()
 end sub

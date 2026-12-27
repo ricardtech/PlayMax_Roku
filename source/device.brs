@@ -71,7 +71,7 @@ function PMGetDeviceProfile(cfg as Object, identity as Object) as Object
     ssid = PMToStr(PMGetAA(conn, "ssid", PMGetAA(conn, "name", "")))
     ip = PMToStr(PMGetAA(conn, "ip", ""))
     gateway = PMToStr(PMGetAA(conn, "gateway", ""))
-    ua = "Roku/DVP-" + osVersion + " (PlayMax Roku " + cfg.version + ")"
+    ua = "Roku/DVP-" + osVersion + " (Play Max - Roku " + cfg.version + ")"
     return {
         mac: identity.mac,
         channelClientId: identity.clientId,

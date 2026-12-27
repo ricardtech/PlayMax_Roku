@@ -108,7 +108,7 @@ async fn main() {
         .with_state(state);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
-    info!("PlayMax Roku API (Rust/Axum) rodando em http://{addr}");
+    info!("Play Max - Roku API (Rust/Axum) rodando em http://{addr}");
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
@@ -121,8 +121,8 @@ async fn main() {
 
 async fn version_handler() -> Json<serde_json::Value> {
     Json(serde_json::json!({
-        "name": "PlayMax Roku API",
-        "app": "PlayMax Roku",
+        "name": "Play Max - Roku API",
+        "app": "Play Max - Roku",
         "version": crate::config::APP_VERSION,
         "versionCode": crate::config::app_version_code()
     }))

@@ -1,9 +1,9 @@
-' Play Max Roku - configuracao central do canal
+' Play Max - Roku - configuracao central do canal
 function PMConfig() as Object
     cfg = {
         appName: "Play Max",
-        version: "8.0.1",
-        versionCode: 80001,
+        version: "8.0.2",
+        versionCode: 80002,
         build: 0,
         apiBase: "https://painel.ricardtv.top/api/v2",
         painelUrl: "https://painel.ricardtv.top",

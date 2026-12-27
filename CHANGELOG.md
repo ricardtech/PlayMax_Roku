@@ -1,8 +1,28 @@
-# Changelog — Play Max Roku
+# Changelog — Play Max - Roku
 
 Todas as mudanças notáveis deste projeto são documentadas aqui.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 [Semantic Versioning](https://semver.org/lang/pt-BR/).
+
+## [8.0.2] - 26/12/2026
+
+### Adicionado
+- **Heartbeat de Dispositivos Online no Painel Unificado** (`Docker/src/services/painel_client.rs`, `routes/telemetry.rs`, `routes/proxy.rs`): envio assíncrono para `POST /api/v2/heartbeat` com MAC, usuário, mídia em reprodução (`now_playing`) e IP real do cliente (`X-Forwarded-For` / `X-Real-IP`).
+- **Proxy leve de capas HTTP (`/proxy/image`)** (`Docker/src/routes/proxy.rs`, `main.rs`) com proteção SSRF e cache, evitando bloqueio de *mixed-content* no preview HTTPS.
+- **Player HTML5/HLS real no preview (`preview/`)** com `hls.js@1.5.18`, `<video id="pVideo">`, busca de sinopse/duração via `/api/app/vod-info`, episódios via `/api/app/series-info`, paginação incremental (`60` itens) e auto-hide do OSD + `.mini-hud` após 4 s.
+- **Gráfico de crescimento `ricardtech-metrics`** (`charts/playmax-roku.svg`) integrado ao `README.md`.
+
+### Alterado
+- **Conexão direta prioritária ao CDN Proxy (IP real do cliente)**: `components/PlayerView.brs` (`buildSources`/`playSource`) e `preview/app.js` (`attachRealVideo`) priorizam a URL direta do stream para preservar o IP residencial do cliente e receber o `302` direto do CDN Proxy sem passar tráfego pelo `SRV01BR`, mantendo `/proxy/stream` apenas como failover automático.
+- **Identidade visual e marca `Play Max - Roku`**: padronizado `"Play Max - Roku"` / `"Play Max"` nos textos de UI, logs, telemetria, User-Agent e documentação (preservando identificadores técnicos).
+- **Variável de ambiente `PUBLIC_ROKU_URL`**: substituído `PUBLIC_MSX_URL` sem fallback legado em `Docker/` (`config.rs`, rotas e Compose).
+- **Navegação e UX**: menu lateral exibido apenas no Início; botão **Voltar** retorna direto para o Início; categoria do último canal assistido selecionada automaticamente em **TV ao Vivo** (`MainScene.brs` e `preview/app.js`); histórico/Continuar Assistindo agrupado por série em ordem cronológica (`normSec`); canais em cards na Busca e Favoritos.
+
+### Segurança
+- **Bloqueio anti-bot endurecido** (`Docker/src/routes/msx.rs`, `telemetry.rs`, `proxy.rs`): proteção em `proxy_painel_sync`, validação dupla de `User-Agent` (header + payload) em `report_device`/`report_error` e bloqueio de erros falsos ao Aptabase.
+
+### 📊 Métricas de Código
+- **Total**: **12.707 linhas** de código em **41 arquivos-fonte** (`22` `.rs` · `9` `.brs` · `3` `.xml` · `3` `.js` · `1` `.html` · `1` `.css` · `1` `.toml` · `1` `.yml`).
 
 ## [8.0.1] - 25/12/2026
 
@@ -16,7 +36,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 - **Identidade própria do backend Roku**: `/health` retorna
   `{"status":"ok","service":"playmax-roku-api","app":"PlayMax Roku","version":"8.0.1","versionCode":80001,"runtime":"rust-axum"}`;
   `/version.json` traz `PlayMax Roku API`; telemetria, logs e UA do cliente HTTP usam
-  `playmax-roku`/`PlayMax-Roku`; chamadas ao Painel enviam `app_name: "Play Max Roku"`.
+  `playmax-roku`/`PlayMax-Roku`; chamadas ao Painel enviam `app_name: "Play Max - Roku"`.
 - **User-Agent Roku no CDN Proxy** (`routes/proxy.rs`): o nó `Video` do Roku não envia
   headers customizados, então o canal envia `client=roku&app_version={versão}&os_version={Roku OS}`
   na query do `/proxy/stream`; o backend monta o UA de saída
@@ -47,7 +67,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 - **`source/utils.brs`**: novo helper `PMVersionCode("8.0.1") → 80001` para comparação
   semântica de versões.
 - **`MainScene`**: `m.appVersion`/`m.appVersionCode` passam a derivar de `m.cfg`
-  (`8.0.1`/`80001`); `requestAuth` envia `app_name: "Play Max Roku"`; a versão do backend
+  (`8.0.1`/`80001`); `requestAuth` envia `app_name: "Play Max - Roku"`; a versão do backend
   `/version` só é adotada se for **mais nova** que a local.
 
 ### Corrigido

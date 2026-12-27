@@ -1,6 +1,6 @@
-# Documentação Técnica Completa — Play Max Roku
+# Documentação Técnica Completa — Play Max - Roku
 
-> Versão **8.0.1** · Roku OS **9.4+** · BrightScript + SceneGraph · Backend **Play Max Roku API** (`Docker/`, porta interna 3081)
+> Versão **8.0.1** · Roku OS **9.4+** · BrightScript + SceneGraph · Backend **Play Max - Roku API** (`Docker/`, porta interna 3081)
 > Atualizado em **25/12/2026**.
 
 Este documento é autossuficiente e descreve integralmente o projeto: arquitetura, arquivos,
@@ -12,8 +12,8 @@ testes executados, limitações e processo de publicação/versionamento. Nada d
 
 ## 1. Visão geral e objetivos
 
-O **Play Max Roku** é um canal nativo da Roku Channel Store (distribuição pública) que
-conecta o aparelho ao **backend dedicado Play Max Roku API** (`https://roku-api.ricardtv.top`,
+O **Play Max - Roku** é um canal nativo da Roku Channel Store (distribuição pública) que
+conecta o aparelho ao **backend dedicado Play Max - Roku API** (`https://roku-api.ricardtv.top`,
 serviço Rust/Axum em `Docker/`, porta interna 3081 sem exposição pública direta) para
 catálogos, EPG, proxy de mídia, DoH e telemetria, e fala diretamente com o **Painel
 Unificado v2** (`https://painel.ricardtv.top/api/v2`) para versão do app, autenticação,
@@ -92,11 +92,11 @@ Requisitos de plataforma:
 └───────────────────────────────────────────┬──────────────────────────────────────────────┘
                                             │ HTTPS (JSON) + proxy de stream
                                             ▼
-┌──────────────── Play Max Roku API (Docker/, interno :3081) ─────────────────────────────┐
+┌──────────────── Play Max - Roku API (Docker/, interno :3081) ─────────────────────────────┐
 │ /api/app/bootstrap · catalogs live/vod/series/sports · epg · vod-info · series-info      │
 │ /api/telemetry/device · /api/telemetry/error · /proxy/stream · /api/traffic · /health    │
 │ /api/dns/resolve · /api/dns/preference · reqwest com DohResolver (perfis 0..3, runtime)   │
-│ device_detector → RokuOS/Smart TV · painel_client (app_name "Play Max Roku")             │
+│ device_detector → RokuOS/Smart TV · painel_client (app_name "Play Max - Roku")             │
 │ proxy.rs → UA Roku/DVP-{os} (PlayMax Roku {app}) no CDN Proxy · telemetry.rs → Aptabase   │
 └───────────────────────────────────────────┬──────────────────────────────────────────────┘
                                             ▼
@@ -442,7 +442,7 @@ trilhos), `catalogGroup` (`catTitle`, `catSub`, `catList`, `itemList`, `posterGr
 | `init()` | Carrega config/identidade/device/perfil, aplica sidebar limpa (`sideVer`, `sideMac`), observa campos, lê registry (progresso e preferências `prefs`) e chama `requestBootstrap()` |
 | `requestBootstrap()` → `requestVersion()` | `GET {apiBase}/version?app_id=playmax` para consultar a versão publicada (fallback `7.3.1`/`70301`) |
 | `onVersionResponse(ev)` | Calcula `version_code` via `PMVersionCode(v)` quando ausente e **só adota a versão remota se for maior que a local** (`8.0.1/80001`), evitando que `7.3.1/70301` rebaixe o app; depois chama `requestAuth()` |
-| `requestAuth()` | `POST {apiBase}/auth` com payload Roku completo: `mac`, `device_code`, `device_id`, `device_type="Smart TV"`, `device_model`, `device_brand="Roku"`, `os_family="RokuOS"`, `app_name="Play Max Roku"`, `app_version`, `version_code`, `platform="Roku"`, `package_name="top.ricardtv.roku"` + header `X-OS-Family` |
+| `requestAuth()` | `POST {apiBase}/auth` com payload Roku completo: `mac`, `device_code`, `device_id`, `device_type="Smart TV"`, `device_model`, `device_brand="Roku"`, `os_family="RokuOS"`, `app_name="Play Max - Roku"`, `app_version`, `version_code`, `platform="Roku"`, `package_name="top.ricardtv.roku"` + header `X-OS-Family` |
 | `onAuthResponse(ev)` | Falha/rede → `showOfflineState()`; sucesso → `handleAuth(d)` |
 | `handleAuth(d)` | Extrai usuário (`username`/`user`/`profile_id`, remove `@`) e validade (`expires_at`/`expiredDate`/`expire_date`/`exp_date`…) de raiz ou `urls[0]`/`result[0]`/`profiles[0]`; detecta `blocked`/`expired`/status; se não autenticado chama `showActivation(blocked, expired)`; se autenticado mostra sidebar, pede `requestCatalogs()` (bootstrap), favoritos e progresso, envia `Abriu Aplicativo` (1×) e abre Home |
 | `showActivation(blocked, expired)` | Tela limpa: logo, título, MAC, status e orientação “entre em contato com o suporte pelo WhatsApp e envie uma foto do MAC”; sem número, QR ou código; telemetria de bloqueio/expirado (1× por sessão) |
@@ -528,7 +528,7 @@ O app usa **duas bases** configuráveis (overrides no registry `api_base` e `bac
 
 - **Painel Unificado v2** — `cfg.apiBase` = `https://painel.ricardtv.top/api/v2`:
   versão do app, autenticação, favoritos e progresso.
-- **Backend dedicado Play Max Roku API** — `cfg.backendBase` = `https://roku-api.ricardtv.top`
+- **Backend dedicado Play Max - Roku API** — `cfg.backendBase` = `https://roku-api.ricardtv.top`
   (`Docker/`, porta interna 3081): bootstrap de catálogos, catálogos, EPG, series-info,
   telemetria, proxy de mídia com UA Roku e DoH dual-stack.
 
@@ -541,13 +541,13 @@ Todas as chamadas levam headers `X-Device-Id` (MAC), `X-App-Version: 8.0.1`,
 | Método | Rota | Uso no canal | Corpo / Resposta |
 | :--- | :--- | :--- | :--- |
 | GET | `/version?app_id=playmax` | Obtém versão/código atuais | `{ version:"7.3.1", version_code:70301, ... }` |
-| POST | `/auth` | Autentica o Roku pelo MAC | Body `{ mac, device_code, device_id, device_type:"Smart TV", device_model, device_brand:"Roku", os_family:"RokuOS", app_name:"Play Max Roku", app_version, version_code, platform:"Roku", package_name:"top.ricardtv.roku" }`. Pending: `{ authenticated:false, is_pending:true, status:"pending", device_key, package_name, error, support_whatsapp, qr_code_url, renewal_link }`. Autenticado: `authenticated:true`, usuário em `username`/`user`/`urls[0]`, validade em `expires_at`/`expire_date`/… |
+| POST | `/auth` | Autentica o Roku pelo MAC | Body `{ mac, device_code, device_id, device_type:"Smart TV", device_model, device_brand:"Roku", os_family:"RokuOS", app_name:"Play Max - Roku", app_version, version_code, platform:"Roku", package_name:"top.ricardtv.roku" }`. Pending: `{ authenticated:false, is_pending:true, status:"pending", device_key, package_name, error, support_whatsapp, qr_code_url, renewal_link }`. Autenticado: `authenticated:true`, usuário em `username`/`user`/`urls[0]`, validade em `expires_at`/`expire_date`/… |
 | GET | `/favorites?profile_id=` | Sincroniza favoritos | `{ data:{ all_ids:[], items:[], live:[], movie:[], series:[] }, status:"success" }` |
 | POST | `/favorites?profile_id=` | Favoritar/desfavoritar | `{ profile_id, stream_id, stream_type:"live"|"movie"|"series", is_favorite:true|false }` |
 | GET | `/progress?profile_id=` | Sincroniza histórico/progresso (inclusive de outros aparelhos/apps da conta) | `{ data:[{ stream_type, stream_id, series_id, season_num, episode_num, current_time, duration, completed, updated_at }], status:"success" }`; o app mescla por recência (`progressUpdatedRaw`) |
-| POST | `/progress?profile_id=` | Salva progresso (ms) | `{ profile_id, stream_id, series_id, stream_type:"movie"|"series"|"live", season_num, episode_num, current_time, duration, completed, device:"Play Max Roku" }`; no app 8.0.0 inclui versão/timestamp quando disponível |
+| POST | `/progress?profile_id=` | Salva progresso (ms) | `{ profile_id, stream_id, series_id, stream_type:"movie"|"series"|"live", season_num, episode_num, current_time, duration, completed, device:"Play Max - Roku" }`; no app 8.0.0 inclui versão/timestamp quando disponível |
 
-### 7.2 Backend dedicado Play Max Roku API (`Docker/`)
+### 7.2 Backend dedicado Play Max - Roku API (`Docker/`)
 
 | Método | Rota | Uso no canal | Resposta esperada |
 | :--- | :--- | :--- | :--- |
@@ -560,7 +560,7 @@ Todas as chamadas levam headers `X-Device-Id` (MAC), `X-App-Version: 8.0.1`,
 | GET | `/api/app/series-info?id=&device_id=` | Temporadas e episódios | `{ detail:{ id,title,cover,backdrop,plot,genre,rating,seasons,episodes:[{id,season,episode_num,title,duration,thumb,stream_url,backup_urls}] } }` |
 | POST | `/api/telemetry/device` | Telemetria PT-BR ao Aptabase | Payload em §8 |
 | GET | `/proxy/stream?url=&title=&device_id=&client=roku&app_version=&os_version=` | Streaming HTTPS com failover e UA Roku | Stream HLS/MP4 (com DoH no backend; UA de saída `Roku/DVP-{os_version} (PlayMax Roku {app_version})`; parâmetros preservados nos segmentos `.m3u8`) |
-| GET | `/health` · `/version.json` | Saúde e versão do backend | `{"status":"ok","service":"playmax-roku-api","app":"Play Max Roku","version":"8.0.1","versionCode":80001,"runtime":"rust-axum"}` |
+| GET | `/health` · `/version.json` | Saúde e versão do backend | `{"status":"ok","service":"playmax-roku-api","app":"Play Max - Roku","version":"8.0.1","versionCode":80001,"runtime":"rust-axum"}` |
 | GET | `/api/dns/resolve?host=&profile=&record_type=` | Diagnóstico/DoH dual-stack (patch) | `{ ok, host, profile, provider, dual_stack, addresses, ipv6, ipv4 }` |
 | GET | `/api/dns/preference` | Lê perfil DoH ativo do backend | `{ ok, profile, provider }` |
 | POST | `/api/dns/preference` | Aplica perfil DoH em runtime (`{ device_id, profile: 0..3 }`) | `{ ok, profile, provider }` |
@@ -710,7 +710,7 @@ da mesma conta**. “Limpar dados locais” em Configurações remove `progress`
     Dispositivo `Smart TV/Roku · BrightScript`, Limpar dados locais).
   - **Simulador de MAC real:** campo permite informar MAC liberado no Painel v2; o preview
     chama `POST /api/v2/auth` em **CORS simples** (`Accept` + `Content-Type`, sem headers
-    `x-*`/User-Agent) com payload Roku completo (`app_name: "Play Max Roku"`, versão local
+    `x-*`/User-Agent) com payload Roku completo (`app_name: "Play Max - Roku"`, versão local
     `8.0.1/80001`); trata resposta pendente/bloqueada/expirada/HTML WAF com mensagens limpas
     (`Resposta indisponível no momento.`) e, quando autenticado, exibe usuário, validade,
     catálogos, favoritos, histórico/retomada e IPTV. O OK do controle virtual/teclado e o
@@ -805,7 +805,7 @@ validado com `git apply --check` sem alterar `PlayMax_TVMSX` (que permanece limp
 verificação de compilação/testes foi feita em cópia temporária em
 `/tmp/opencode/tvmsx_check` (resultado em §13).
 
-### 11.5 Backend dedicado Play Max Roku (`Docker/`)
+### 11.5 Backend dedicado Play Max - Roku (`Docker/`)
 
 O `PlayMax_TVMSX` **não é usado** pelo canal 8.0.1. O backend exclusivo vive em `Docker/`
 e é derivado do mesmo código Rust/Axum, com identidade, porta e configuração próprias:
@@ -815,9 +815,9 @@ e é derivado do mesmo código Rust/Axum, com identidade, porta e configuração
 | Pacote / binário | `playmax-roku-api` versão `8.0.1` (`VERSION`, `APP_VERSION_CODE=80001`) |
 | Porta | `PORT=3081` (padrão), apenas `expose` no Compose — **sem `ports` no host** |
 | Domínio público | `https://roku-api.ricardtv.top` (Traefik/Dokploy/Tunnel → container:3081) |
-| Saúde | `GET /health` → `{"status":"ok","service":"playmax-roku-api","app":"Play Max Roku","version":"8.0.1","versionCode":80001,"runtime":"rust-axum"}` |
-| Versão | `GET /version.json` → `{"name":"Play Max Roku API","app":"Play Max Roku","version":"8.0.1","versionCode":80001}` |
-| Identidade Painel | `painel_client.rs` envia `app_name: "Play Max Roku"` (o Painel mapeia para `app_id: playmax`) |
+| Saúde | `GET /health` → `{"status":"ok","service":"playmax-roku-api","app":"Play Max - Roku","version":"8.0.1","versionCode":80001,"runtime":"rust-axum"}` |
+| Versão | `GET /version.json` → `{"name":"Play Max - Roku API","app":"Play Max - Roku","version":"8.0.1","versionCode":80001}` |
+| Identidade Painel | `painel_client.rs` envia `app_name: "Play Max - Roku"` (o Painel mapeia para `app_id: playmax`) |
 | UA CDN Proxy | `proxy.rs` envia `Roku/DVP-{os_version} (PlayMax Roku {app_version})` via query `client=roku&app_version&os_version` (default `roku`/build/`11.0`); tokens sanitizados `[A-Za-z0-9._-]` (máx. 24); `rewrite_m3u8` preserva os parâmetros |
 | DoH | `services/doh.rs` dual-stack IPv4+IPv6, perfis 0..3 em runtime, UA `PlayMax-Roku-DoH/{versão}`; `/api/dns/resolve` e `/api/dns/preference` |
 | Telemetria | `routes/telemetry.rs` rotula `PlayMax Roku`/`top.ricardtv.roku`/`platform=roku`; `aptabase.rs` SDK `playmax-roku-rust@8.0.1` |
@@ -961,17 +961,17 @@ parâmetros Roku preservados.
 | `source/utils.brs` | Alterado | Novo helper `PMVersionCode(v)` (major×10000 + minor×100 + patch) para comparação semântica de versões |
 | `source/api.brs` | Alterado | `PMApiHeaders` passa a enviar `X-App-Version: 8.0.1` e `X-OS-Version: <Roku OS>` (além de `X-Client: PlayMax-Roku/8.0.1`) |
 | `source/device.brs` | Já dinâmico (sem alteração) | UA montado com `cfg.version`, passando a resultar em `Roku/DVP-<osVersion> (PlayMax Roku 8.0.1)` |
-| `components/MainScene.brs` | Alterado | `m.appVersion = m.cfg.version` / `m.appVersionCode = m.cfg.versionCode`; `requestAuth` envia `app_name: "Play Max Roku"`; `onVersionResponse` só adota a versão remota quando é **maior** que a local (evita downgrade para `7.3.1/70301`) |
+| `components/MainScene.brs` | Alterado | `m.appVersion = m.cfg.version` / `m.appVersionCode = m.cfg.versionCode`; `requestAuth` envia `app_name: "Play Max - Roku"`; `onVersionResponse` só adota a versão remota quando é **maior** que a local (evita downgrade para `7.3.1/70301`) |
 | `components/MainScene.xml` | Alterado | `sideVer` exibe `v8.0.1` |
 | `components/PlayerView.brs` | Alterado | `proxyUrlFor(raw)` acrescenta `client=roku&app_version=<cfg.version>&os_version=<device.osVersion\|11.0>` ao `/proxy/stream` e usa `https://roku-api.ricardtv.top` como fallback de `backendBase`; o backend monta o UA Roku de saída |
-| `preview/core.js` | Alterado | Causa raiz do CORS: removidos headers customizados `x-device-code`/`x-device-type`/`x-platform`/`x-os-family`/`User-Agent` do `POST /auth`; chamada em CORS simples (`Accept` + `Content-Type: application/json`); removido `GET /version` prévio; `versionCodeOf(version)` local; payload `app_name: "Play Max Roku"`, `app_version: P.version`, `version_code` |
+| `preview/core.js` | Alterado | Causa raiz do CORS: removidos headers customizados `x-device-code`/`x-device-type`/`x-platform`/`x-os-family`/`User-Agent` do `POST /auth`; chamada em CORS simples (`Accept` + `Content-Type: application/json`); removido `GET /version` prévio; `versionCodeOf(version)` local; payload `app_name: "Play Max - Roku"`, `app_version: P.version`, `version_code` |
 | `preview/app.js` | Alterado | `doPanelCheck` silencioso com lock; `startActivationPolling` (8 s + `visibilitychange`/`focus`); `enterHomeAfterAuth` aplica perfil e entra na Home sozinho; botão/OK `actCheck` (“Consultar liberação”); `simApprove` reutiliza o fluxo da Home; atualização de status real e horário da última verificação |
 | `preview/index.html` / `preview/styles.css` | Alterados | `sideVer v8.0.1`; estilos `.act-btn` e `.act-check-info` para o botão/status de ativação |
 | `preview/data.js` | Alterado | Versão `8.0.1`/`versionCode: 80001`, `backendBase: https://roku-api.ricardtv.top`, UA `Roku/DVP-11.0 (PlayMax Roku 8.0.1)` |
 | `Docker/**` | Adicionado | Backend dedicado `playmax-roku-api` 8.0.1 (Rust/Axum + Tokio) standalone, isolado do `PlayMax_TVMSX`: `Dockerfile` multi-stage (rust:1-bookworm → debian:bookworm-slim, usuário `playmax` UID 10001), `docker-compose.yml` com `expose: 3081` e **sem `ports`**, `docker-compose.traefik.yml` (labels `Host(roku-api.ricardtv.top)`, entrypoint `web`, rede `dokploy-network`), `.env.example` somente `${VAR}`, `.dockerignore`, `README.md`, `public/assets/`, `src/` (22 arquivos), `Cargo.toml`/`Cargo.lock`, `build.rs` (fallback `80001`), `VERSION` 8.0.1 |
 | `Docker/src/config.rs` · `main.rs` · `state.rs` | Adaptados | `DEFAULT_PORT=3081`; `PUBLIC_ROKU_URL` padrão `https://roku-api.ricardtv.top`; token de dev próprio do backend Roku; log `playmax_roku_api`; título/página “PlayMax Roku API”; `/version.json` com `name=PlayMax Roku API`, `app=PlayMax Roku`; fallback de versão `80001` |
 | `Docker/src/routes/traffic.rs` | Adaptado | `/health` retorna `service=playmax-roku-api`, `app=PlayMax Roku`, `version=8.0.1`, `versionCode=80001`, `runtime=rust-axum` |
-| `Docker/src/services/painel_client.rs` · `aptabase.rs` | Adaptados | Chamadas ao Painel com `app_name: "Play Max Roku"`; SDK de telemetria `playmax-roku-rust@...` |
+| `Docker/src/services/painel_client.rs` · `aptabase.rs` | Adaptados | Chamadas ao Painel com `app_name: "Play Max - Roku"`; SDK de telemetria `playmax-roku-rust@...` |
 | `Docker/src/routes/telemetry.rs` | Adaptado | Identidade do app fixada em `PlayMax Roku` / `top.ricardtv.roku` / `platform=roku` nos payloads Aptabase (inclusive `report_error`) |
 | `Docker/src/routes/proxy.rs` | Adaptado | Query `client`, `app_version`, `os_version`; `sanitize_version_token` (limita a `[A-Za-z0-9._-]` e 24 chars); `build_roku_ua` monta `Roku/DVP-{os_version} (PlayMax Roku {app_version})` (default `roku`/versão do build/`11.0`); `rewrite_m3u8` preserva `client`, `app_version`, `os_version`, `device_id` e `title`; 3 testes novos (`builds_roku_user_agent_for_cdn_proxy`, `sanitizes_version_tokens_against_header_injection`, `rewrite_m3u8_preserves_roku_params`) e ajuste do teste SSRF para a porta 3081 |
 | `backend_patch/src/**` + `backend_patch/roku_backend.patch` | Atualizados | Incluído `src/routes/proxy.rs` (UA Roku) e regenerado o patch unificado: **12 arquivos**, 1443 linhas (**1044 inserções / 47 remoções**); `git apply --check` OK contra `PlayMax_TVMSX`, que permanece intocado |
@@ -1068,3 +1068,7 @@ parâmetros Roku preservados.
   - `preview/app.js`: `attachRealVideo` promove `http://` → `https://` na primeira tentativa direta (via Cloudflare) e só recorre a `/proxy/stream` em caso de falha.
   - `PlayMax_TVMSX/public/app/index.html`: `playStreamInElement` aplica a mesma conexão direta prioritária.
 - **Validação**: `bun build` (`preview/app.js`), `./scripts/validate.sh` e `./scripts/build.sh` (`dist/PlayMax_Roku.zip`) aprovados.
+
+### 16.9 Release 8.0.2 (26/12/2026) — Marca `Play Max - Roku`, `ricardtech-metrics` e Consolidação
+
+- **Alterações**: padronização da marca **`Play Max - Roku`** (`"Play Max"` separado nos textos de UI/logs/UA/telemetria, preservando identificadores técnicos), inclusão do gráfico `ricardtech-metrics` (`playmax-roku.svg`) no `README.md`, atualização de versão para **`8.0.2` (`80002`)** em `VERSION`, `manifest`, `source/config.brs`, `preview/data.js`, `MainScene.xml`, `Docker/Cargo.toml` e Compose, além da consolidação do `CHANGELOG.md` e pacote `dist/PlayMax_Roku.zip`.

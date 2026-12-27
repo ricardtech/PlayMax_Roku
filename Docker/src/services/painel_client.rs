@@ -47,7 +47,7 @@ pub async fn authenticate_device(
         "device_type": device_type,
         "client_ip": client_ip,
         "ip": client_ip,
-        "app_name": "PlayMax Roku",
+        "app_name": "Play Max - Roku",
         "app_version": crate::config::APP_VERSION,
         "version_code": crate::config::app_version_code()
     });
@@ -225,7 +225,7 @@ pub fn send_heartbeat_async(
             "device_type": device_type,
             "client_ip": client_ip,
             "ip": client_ip,
-            "app_name": "PlayMax Roku",
+            "app_name": "Play Max - Roku",
             "app_version": crate::config::APP_VERSION,
             "version_code": crate::config::app_version_code(),
             "package_name": "top.ricardtv.roku",

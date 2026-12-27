@@ -8,7 +8,7 @@ pub async fn health() -> Json<Value> {
     Json(json!({
         "status": "ok",
         "service": "playmax-roku-api",
-        "app": "PlayMax Roku",
+        "app": "Play Max - Roku",
         "version": crate::config::APP_VERSION,
         "versionCode": crate::config::app_version_code(),
         "runtime": "rust-axum"

@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: playmax-roku-api:${APP_TAG:-8.0.1}
+    image: playmax-roku-api:${APP_TAG:-8.0.2}
     container_name: playmax-roku-api
     restart: unless-stopped
     # Sem `ports`: a porta fica apenas na rede interna do Docker.

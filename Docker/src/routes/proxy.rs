@@ -43,9 +43,9 @@ fn sanitize_version_token(raw: Option<&str>, fallback: &str) -> String {
     }
 }
 
-/// User-Agent Roku encaminhado ao CDN Proxy: `Roku/DVP-{osVersion} (PlayMax Roku {appVersion})`.
+/// User-Agent Roku encaminhado ao CDN Proxy: `Roku/DVP-{osVersion} (Play Max - Roku {appVersion})`.
 pub fn build_roku_ua(app_version: &str, os_version: &str) -> String {
-    format!("Roku/DVP-{os_version} (PlayMax Roku {app_version})")
+    format!("Roku/DVP-{os_version} (Play Max - Roku {app_version})")
 }
 
 struct ActiveStreamGuard {
@@ -469,8 +469,8 @@ mod tests {
     #[test]
     fn builds_roku_user_agent_for_cdn_proxy() {
         assert_eq!(
-            build_roku_ua("8.0.1", "11.0"),
-            "Roku/DVP-11.0 (PlayMax Roku 8.0.1)"
+            build_roku_ua("8.0.2", "11.0"),
+            "Roku/DVP-11.0 (Play Max - Roku 8.0.2)"
         );
     }
 
