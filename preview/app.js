@@ -882,8 +882,13 @@
   function attachRealVideo(meta, startPos) {
     destroyRealVideo();
     if (!videoEl || !isRealStreamUrl(meta.primary_url)) return false;
-    var canDirectHttps = /^https:\/\//i.test(meta.primary_url);
-    var streamUrl = canDirectHttps ? meta.primary_url : buildProxyStreamUrl(meta.primary_url, meta.title);
+    var directUrl = meta.primary_url;
+    if (/^http:\/\//i.test(directUrl) && typeof location !== "undefined" && location.protocol === "https:") {
+      directUrl = directUrl.replace(/^http:\/\//i, "https://");
+    }
+    var proxyFallbackUrl = buildProxyStreamUrl(meta.primary_url, meta.title);
+    var streamUrl = directUrl;
+    var usedProxyFallback = false;
     var isHls = /\.m3u8(\?|$)/i.test(meta.primary_url) || meta.type === "live";
     playerEl.classList.add("has-video");
     var seekedInitial = false;
@@ -916,6 +921,13 @@
       if (S.player && !S.player.live) { S.player.ended = true; S.player.playing = false; onPlayerCompleted(); }
     };
     videoEl.onerror = function () {
+      if (!usedProxyFallback && proxyFallbackUrl && streamUrl !== proxyFallbackUrl) {
+        usedProxyFallback = true;
+        streamUrl = proxyFallbackUrl;
+        videoEl.src = streamUrl;
+        videoEl.play().catch(function () {});
+        return;
+      }
       if (S.player) {
         S.player.stalled = false;
         S.player.playing = false;
@@ -928,6 +940,13 @@
       hlsInstance = new window.Hls({ enableWorker: true, lowLatencyMode: meta.type === "live" });
       hlsInstance.loadSource(streamUrl);
       hlsInstance.attachMedia(videoEl);
+      hlsInstance.on(window.Hls.Events.ERROR, function (_ev, data) {
+        if (data && data.fatal && !usedProxyFallback && proxyFallbackUrl && streamUrl !== proxyFallbackUrl) {
+          usedProxyFallback = true;
+          streamUrl = proxyFallbackUrl;
+          hlsInstance.loadSource(streamUrl);
+        }
+      });
       hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, function () {
         applyInitialSeek();
         videoEl.play().catch(function () {});

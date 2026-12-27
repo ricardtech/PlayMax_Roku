@@ -1059,3 +1059,12 @@ parâmetros Roku preservados.
   3. **Categoria do último canal:** `navigate("live")` em `preview/app.js` e `showPage("live")` em `components/MainScene.brs` agora selecionam automaticamente a categoria do último canal assistido (`S.lastChannel.category_id` / `m.lastChannelId`).
   4. **Capas em Filmes recentes:** `cardForVod` em `preview/app.js` passou a incluir `img: v.poster || v.cover || ""`.
 - **Validação**: `cargo test` (23/23), `bun build`, `./scripts/validate.sh` e `./scripts/build.sh` aprovados; imagem `alaxricard/playmax-roku-api` buildada e publicada via `SRV01BR`.
+
+### 16.8 Conexão Direta ao CDN Proxy (IP Real do Cliente em RokuOS, Preview e TVMSX)
+
+- **Causa raiz**: `PlayerView.brs` (`buildSources`/`playSource`) e `preview/app.js` (`attachRealVideo`) envolviam todas as URLs `http://` no `/proxy/stream` do `SRV01BR`, fazendo a Cloudflare enxergar o IP `82.38.28.209` do servidor em vez do IP residencial do cliente.
+- **Correção**:
+  - `components/PlayerView.brs`: `buildSources` agora prioriza a URL direta (`raw`) para que a Roku TV conecte diretamente ao CDN Proxy (preservando o IP real do cliente e recebendo o `302` direto), mantendo `/proxy/stream` apenas como failover automático.
+  - `preview/app.js`: `attachRealVideo` promove `http://` → `https://` na primeira tentativa direta (via Cloudflare) e só recorre a `/proxy/stream` em caso de falha.
+  - `PlayMax_TVMSX/public/app/index.html`: `playStreamInElement` aplica a mesma conexão direta prioritária.
+- **Validação**: `bun build` (`preview/app.js`), `./scripts/validate.sh` e `./scripts/build.sh` (`dist/PlayMax_Roku.zip`) aprovados.

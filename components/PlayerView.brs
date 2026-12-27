@@ -154,18 +154,30 @@ sub onPlayItem()
 end sub
 
 function buildSources(item as Object) as Object
-    out = []
-    if not PMIsAA(item) then return out
+    rawList = []
+    if not PMIsAA(item) then return rawList
     sourcesRaw = PMGetAA(item, "sources", invalid)
     if PMIsArray(sourcesRaw) then
         for each s in sourcesRaw
-            if PMToStr(s) <> "" and not PMListHas(out, PMToStr(s)) then out.Push(PMToStr(s))
+            if PMToStr(s) <> "" and not PMListHas(rawList, PMToStr(s)) then rawList.Push(PMToStr(s))
         end for
     end if
-    if out.Count() = 0 then
+    if rawList.Count() = 0 then
         u = PMToStr(PMGetAA(item, "rawUrl", ""))
-        if u <> "" then out.Push(u)
+        if u <> "" then rawList.Push(u)
     end if
+    ' Prioriza conexão direta (Roku -> CDN Proxy) para preservar o IP real do cliente e 302 direto;
+    ' mantém /proxy/stream apenas como failover automático caso a operadora bloqueie o domínio.
+    out = []
+    for each raw in rawList
+        if Left(raw, 4) = "http" then
+            if not PMListHas(out, raw) then out.Push(raw)
+            px = proxyUrlFor(raw)
+            if px <> "" and not PMListHas(out, px) then out.Push(px)
+        else
+            if not PMListHas(out, raw) then out.Push(raw)
+        end if
+    end for
     return out
 end function
 
@@ -227,7 +239,11 @@ sub playSource(idx as Integer)
     end if
     m.video.control = "stop"
     content = CreateObject("roSGNode", "ContentNode")
-    content.url = proxyUrlFor(raw)
+    if Left(raw, 1) = "/" then
+        content.url = PMToStr(PMGetAA(m.cfg, "backendBase", "https://roku-api.ricardtv.top")) + raw
+    else
+        content.url = raw
+    end if
     content.streamFormat = m.streamFormat
     content.title = m.title
     content.live = m.live
